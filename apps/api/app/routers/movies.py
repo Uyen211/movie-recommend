@@ -85,7 +85,13 @@ async def tmdb_search(
     year: int | None = Query(default=None, ge=1888, le=2100),
     _user: CurrentUser = Depends(get_current_user),
 ):
-    results = await search_tmdb_movies(q, year=year, limit=8)
+    try:
+        results = await search_tmdb_movies(q, year=year, limit=8)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Dịch vụ TMDB tạm thời không phản hồi ({type(exc).__name__}). Vui lòng thử lại.",
+        ) from exc
     return {"results": results}
 
 

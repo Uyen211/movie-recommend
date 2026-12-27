@@ -51,6 +51,8 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["health"])
     def health():
+        from fastapi.responses import JSONResponse
+
         db_ok = False
         try:
             engine = get_engine()
@@ -59,11 +61,12 @@ def create_app() -> FastAPI:
             db_ok = True
         except Exception:
             db_ok = False
-        return {
+        body = {
             "status": "ok" if db_ok else "degraded",
             "db": "ok" if db_ok else "error",
             "service": "movie-recommend-api",
         }
+        return JSONResponse(content=body, status_code=200 if db_ok else 503)
 
     app.include_router(movies.router)
     app.include_router(canvas.router)

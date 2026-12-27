@@ -45,17 +45,18 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({ token, onClose, onCa
   }, [isComposing]);
 
   useEffect(() => {
+    abortRef.current?.abort();
+    const mySeq = ++seqRef.current;
     if (isComposing) return;
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       setResults([]);
+      setSearching(false);
       return;
     }
     const timer = window.setTimeout(async () => {
-      abortRef.current?.abort();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
-      const mySeq = ++seqRef.current;
       setSearching(true);
       setError(null);
       try {
@@ -68,14 +69,17 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({ token, onClose, onCa
           setResults(res.results);
         }
       } catch (err) {
-        if ((err as Error).name !== "AbortError") {
+        if ((err as Error).name !== "AbortError" && mySeq === seqRef.current) {
           setError((err as Error).message);
         }
       } finally {
         if (mySeq === seqRef.current) setSearching(false);
       }
     }, 260);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      abortRef.current?.abort();
+    };
   }, [query, isComposing, token]);
 
   const quickCapture = async (item: TmdbSearchItem, status: "watched" | "watchlist") => {

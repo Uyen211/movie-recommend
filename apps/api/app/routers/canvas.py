@@ -510,6 +510,7 @@ def update_movie_canvas_block(
     user_movie_id: UUID,
     block_id: UUID,
     payload: UpdateBlockRequest,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -522,6 +523,7 @@ def update_movie_canvas_block(
     ).scalar_one_or_none()
     if block is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy thẻ")
+    content_changed = False
     if payload.title is not None:
         block.title = payload.title.strip() or None
     if payload.content is not None:
@@ -532,13 +534,24 @@ def update_movie_canvas_block(
             except ValueError as exc:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         block.content = c
+        content_changed = True
     if payload.pos_x is not None:
         block.pos_x = payload.pos_x
     if payload.pos_y is not None:
         block.pos_y = payload.pos_y
     block.updated_at = datetime.now(UTC)
+    um = db.execute(
+        select(UserMovie).where(UserMovie.owner_id == user.id, UserMovie.id == user_movie_id)
+    ).scalar_one_or_none()
+    if content_changed and um is not None:
+        um.note_revision += 1
+        lock_and_bump_canvas_revision(db, user.id)
     db.commit()
     db.refresh(block)
+    if content_changed and um is not None and block.block_type in ("note", "scene", "quote"):
+        from app.services.diary_ai import run_diary_extraction_background
+
+        background_tasks.add_task(run_diary_extraction_background, user.id, um.id, um.note_revision)
     return CanvasBlockOut.model_validate(block, from_attributes=True)
 
 
@@ -546,6 +559,7 @@ def update_movie_canvas_block(
 def delete_movie_canvas_block(
     user_movie_id: UUID,
     block_id: UUID,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -558,5 +572,16 @@ def delete_movie_canvas_block(
     ).scalar_one_or_none()
     if block is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy thẻ")
+    b_type = block.block_type
     db.delete(block)
+    um = db.execute(
+        select(UserMovie).where(UserMovie.owner_id == user.id, UserMovie.id == user_movie_id)
+    ).scalar_one_or_none()
+    if um is not None:
+        um.note_revision += 1
+        lock_and_bump_canvas_revision(db, user.id)
     db.commit()
+    if um is not None and b_type in ("note", "scene", "quote"):
+        from app.services.diary_ai import run_diary_extraction_background
+
+        background_tasks.add_task(run_diary_extraction_background, user.id, um.id, um.note_revision)

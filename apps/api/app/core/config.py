@@ -9,18 +9,21 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 def _load_env_md_fallback() -> None:
-    """For local dev convenience only: load missing env vars from local .env.md if present (never logged)."""
-    root = Path(__file__).resolve().parents[4]
-    env_file = root / ".env"
-    if env_file.exists():
-        return
-    env_md = root / ".env.md"
-    if not env_md.exists():
-        return
-    for line in env_md.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^([A-Z0-9_]+)=(.+)$", line.strip())
-        if m and m.group(1) not in os.environ:
-            os.environ[m.group(1)] = m.group(2).strip()
+    """Load local .env (or .env.md fallback) from ancestor directories if present (never logged)."""
+    from dotenv import load_dotenv
+
+    for parent in Path(__file__).resolve().parents:
+        env_file = parent / ".env"
+        if env_file.exists():
+            load_dotenv(env_file, override=False)
+            return
+        env_md = parent / ".env.md"
+        if env_md.exists():
+            for line in env_md.read_text(encoding="utf-8").splitlines():
+                m = re.match(r"^([A-Z0-9_]+)=(.+)$", line.strip())
+                if m and m.group(1) not in os.environ:
+                    os.environ[m.group(1)] = m.group(2).strip()
+            return
 
 
 _load_env_md_fallback()

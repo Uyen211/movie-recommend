@@ -390,9 +390,11 @@ async def recommend_movies_tonight(
         }
 
     # 4. Hybrid Scoring (Semantic Cosine + Metadata Overlap - Avoidance Penalty) + MMR Diversity
+    import asyncio
+
     query_vec: np.ndarray | None = None
     if req.query_text.strip():
-        qv = compute_embedding_sync(req.query_text.strip())
+        qv = await asyncio.to_thread(compute_embedding_sync, req.query_text.strip())
         if qv is not None:
             query_vec = np.asarray(qv, dtype=np.float32)
 
@@ -442,8 +444,12 @@ async def recommend_movies_tonight(
         for um, m in seed_rows
         if um.quick_note or um.rating is not None or um.ai_signals
     ]
-    picks, model_used = _generate_grounded_explanations(
-        shortlist, seed_evidence, req.query_text, has_personal_history
+    picks, model_used = await asyncio.to_thread(
+        _generate_grounded_explanations,
+        shortlist,
+        seed_evidence,
+        req.query_text,
+        has_personal_history,
     )
     return {
         "picks": picks,

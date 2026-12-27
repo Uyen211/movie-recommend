@@ -192,6 +192,7 @@ export const RecommendTonightView: React.FC<RecommendTonightViewProps> = ({
               <button
                 key={g.id}
                 type="button"
+                aria-pressed={active}
                 className={active ? "btn-primary" : "btn-secondary"}
                 style={{ minHeight: 32, padding: "4px 12px", fontSize: "0.85rem" }}
                 onClick={() => toggleGenre(g.id)}

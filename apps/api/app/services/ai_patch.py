@@ -190,6 +190,9 @@ def apply_ai_canvas_patch(
     payload_canonical = json.dumps([op.model_dump() for op in operations], sort_keys=True, ensure_ascii=False)
     p_hash = sha256_text(payload_canonical)
 
+    current_rev = get_canvas_revision(db, owner_id, for_update=True)
+
+    # Re-check idempotency AFTER acquiring canvas_state lock (fixes Medium #7 race)
     existing_log = db.execute(
         select(AiActionLog).where(
             AiActionLog.owner_id == owner_id,
@@ -206,7 +209,6 @@ def apply_ai_canvas_patch(
             "idempotent_replay": True,
         }
 
-    current_rev = get_canvas_revision(db, owner_id, for_update=True)
     if current_rev != base_revision:
         raise ValueError(
             f"CONFLICT_REVISION: Bản đồ đã thay đổi (revision hiện tại {current_rev} != {base_revision}). Hãy xem trước lại."
@@ -333,6 +335,21 @@ def apply_ai_canvas_patch(
                             user_movie_id=UUID(op.user_movie_id),
                         )
                     )
+
+        elif op.op == "PinNode" and op.folder_id and op.user_movie_id:
+            fi = db.execute(
+                select(FolderItem).where(
+                    FolderItem.owner_id == owner_id,
+                    FolderItem.folder_id == UUID(op.folder_id),
+                    FolderItem.user_movie_id == UUID(op.user_movie_id),
+                )
+            ).scalar_one_or_none()
+            if fi is None:
+                raise PermissionError("Thẻ phim trong thư mục không thuộc quyền sở hữu")
+            prev_pinned = fi.pinned
+            fi.pinned = True if op.pinned is None else bool(op.pinned)
+            affected_entities.append(f"folder_item:{fi.id}")
+            inverse_ops.append({"op": "RestorePinNode", "folder_item_id": str(fi.id), "pinned": prev_pinned})
 
         elif op.op == "AddEdge" and op.user_movie_id and op.target_user_movie_id:
             u1, u2 = UUID(op.user_movie_id), UUID(op.target_user_movie_id)
@@ -485,6 +502,12 @@ def undo_ai_canvas_patch(db: Session, owner_id: UUID, action_log_id: UUID) -> di
                     pinned=bool(inv.get("pinned", False)),
                 )
             )
+        elif op_name == "RestorePinNode":
+            fi = db.execute(
+                select(FolderItem).where(FolderItem.owner_id == owner_id, FolderItem.id == UUID(inv["folder_item_id"]))
+            ).scalar_one_or_none()
+            if fi is not None:
+                fi.pinned = bool(inv["pinned"])
         elif op_name == "DeleteLink":
             lk = db.execute(
                 select(MovieLink).where(MovieLink.owner_id == owner_id, MovieLink.id == UUID(inv["link_id"]))

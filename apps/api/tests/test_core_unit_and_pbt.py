@@ -59,17 +59,19 @@ def test_bulk_paste_parser_distinguishes_urls_and_years():
     raw = """
     - Chungking Express (1994)
     2. In the Mood for Love 2000
-    Past Lives
+    12 Angry Men (1957)
+    1917
     https://voz.vn/t/review-past-lives.123/
     """
     rows = parse_bulk_paste_lines(raw, default_status="watched")
-    assert len(rows) == 4
+    assert len(rows) == 5
     assert rows[0].title == "Chungking Express" and rows[0].year == 1994 and rows[0].status == "watched"
     assert rows[1].title == "In the Mood for Love" and rows[1].year == 2000
-    assert rows[2].title == "Past Lives" and rows[2].year is None
+    assert rows[2].title == "12 Angry Men" and rows[2].year == 1957
+    assert rows[3].title == "1917" and rows[3].year is None
     # Pasted article URL must default to watchlist, never assume watched
-    assert rows[3].discovery_url == "https://voz.vn/t/review-past-lives.123/"
-    assert rows[3].status == "watchlist"
+    assert rows[4].discovery_url == "https://voz.vn/t/review-past-lives.123/"
+    assert rows[4].status == "watchlist"
 
 
 def test_csv_parser_handles_bom_and_letterboxd_columns():

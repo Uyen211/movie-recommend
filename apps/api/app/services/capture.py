@@ -35,7 +35,7 @@ _URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 def parse_bulk_paste_lines(raw_text: str, default_status: str = "watched") -> list[ParsedImportRow]:
     rows: list[ParsedImportRow] = []
     for raw_line in raw_text.splitlines():
-        line = raw_line.strip().lstrip("-•*0123456789.) ").strip()
+        line = re.sub(r"^(?:[-•*]\s+|\d+[.)]\s+)", "", raw_line.strip()).strip()
         if not line:
             continue
         if _URL_RE.match(line):
@@ -124,6 +124,9 @@ def merge_user_movie(
     safe_watch = validate_safe_http_url(watch_url)
     now = datetime.now(UTC)
 
+    # Acquire canvas_state lock FIRST for consistent lock ordering across all write paths
+    lock_and_bump_canvas_revision(db, owner_id)
+
     existing = db.execute(
         select(UserMovie).where(UserMovie.owner_id == owner_id, UserMovie.movie_id == movie.id)
     ).scalar_one_or_none()
@@ -145,7 +148,6 @@ def merge_user_movie(
         )
         db.add(um)
         db.flush()
-        lock_and_bump_canvas_revision(db, owner_id)
         return um, True
 
     # Never downgrade watched -> watchlist during merge/import

@@ -228,8 +228,14 @@ def run_diary_extraction_background(owner_id: UUID, user_movie_id: UUID, expecte
         ).all()
         known_titles = [t[0] for t in known_rows] + [t[1] for t in known_rows if t[1] != t[0]]
 
-    # Call Gemini & embedding OUTSIDE DB transaction
+    # Call Gemini & embedding OUTSIDE DB transaction (fixes Medium #10: never hold FOR UPDATE during network I/O)
+    from app.core.text_norm import sha256_text
+    from app.models.schema import UserNoteEmbedding
+    from app.services.embeddings import compute_embedding_sync
+
     signals = extract_diary_signals_sync(combined_text, known_titles=known_titles)
+    note_vec = compute_embedding_sync(combined_text) if combined_text else None
+    settings = get_settings()
 
     with Session(engine) as db:
         um = db.execute(
@@ -240,7 +246,6 @@ def run_diary_extraction_background(owner_id: UUID, user_movie_id: UUID, expecte
         if um is None or um.note_revision != expected_revision:
             return  # Stale job discarded safely (H3)
 
-        # Preserve any manually edited user_override flags if present
         existing_sig = um.ai_signals or {}
         if not existing_sig.get("user_locked"):
             um.ai_signals = {
@@ -251,7 +256,38 @@ def run_diary_extraction_background(owner_id: UUID, user_movie_id: UUID, expecte
                 "extracted_revision": expected_revision,
                 "updated_at": datetime.now(UTC).isoformat(),
             }
-        if combined_text:
+        existing_emb = db.execute(
+            select(UserNoteEmbedding).where(
+                UserNoteEmbedding.owner_id == owner_id,
+                UserNoteEmbedding.user_movie_id == user_movie_id,
+            )
+        ).scalar_one_or_none()
+        if not combined_text:
+            if existing_emb is not None:
+                db.delete(existing_emb)
+        else:
             link_mentioned_movies_in_library(db, owner_id, um, combined_text, signals.mentioned_titles)
-            upsert_user_note_embedding(db, owner_id, user_movie_id, combined_text, expected_revision)
+            if note_vec is not None:
+                c_hash = sha256_text(f"v1:{combined_text}")
+                now_ts = datetime.now(UTC)
+                if existing_emb is None:
+                    db.add(
+                        UserNoteEmbedding(
+                            user_movie_id=user_movie_id,
+                            owner_id=owner_id,
+                            embedding=note_vec,
+                            model_id=settings.gemini_embed_model,
+                            dimensions=settings.gemini_embed_dims,
+                            purpose="user_note_semantic",
+                            note_revision=expected_revision,
+                            content_hash=c_hash,
+                            template_version="v1",
+                            updated_at=now_ts,
+                        )
+                    )
+                else:
+                    existing_emb.embedding = note_vec
+                    existing_emb.note_revision = expected_revision
+                    existing_emb.content_hash = c_hash
+                    existing_emb.updated_at = now_ts
         db.commit()

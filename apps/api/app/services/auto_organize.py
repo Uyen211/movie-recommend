@@ -234,7 +234,7 @@ def run_auto_organize(db: Session, owner_id: UUID) -> dict[str, object]:
         ).scalars().all()
     }
     note_embs = {
-        e.user_movie_id: np.asarray(e.embedding, dtype=np.float32)
+        e.user_movie_id: (e.note_revision, np.asarray(e.embedding, dtype=np.float32))
         for e in db.execute(
             select(UserNoteEmbedding).where(UserNoteEmbedding.owner_id == owner_id)
         ).scalars().all()
@@ -242,7 +242,8 @@ def run_auto_organize(db: Session, owner_id: UUID) -> dict[str, object]:
     combined_vecs: dict[UUID, np.ndarray] = {}
     for um, m in rows:
         cv = cat_embs.get(m.id)
-        nv = note_embs.get(um.id)
+        nv_pair = note_embs.get(um.id)
+        nv = nv_pair[1] if (nv_pair is not None and nv_pair[0] == um.note_revision) else None
         if cv is not None and nv is not None:
             combined_vecs[um.id] = 0.7 * cv + 0.3 * nv
         elif cv is not None:
@@ -268,6 +269,25 @@ def run_auto_organize(db: Session, owner_id: UUID) -> dict[str, object]:
                 [(uid, "AI phát hiện cùng không khí / chủ đề") for uid in cluster_um_ids],
             )
         )
+
+    # Acquire canvas_state lock FIRST, then re-read fresh overrides (tombstones/folders/exclusions) under lock (Audit #1)
+    lock_and_bump_canvas_revision(db, owner_id)
+    deleted_keys = {
+        r[0]
+        for r in db.execute(
+            select(DeletedAutoFolder.auto_rule_key).where(DeletedAutoFolder.owner_id == owner_id)
+        ).all()
+    }
+    exclusions = {
+        (r[0], r[1])
+        for r in db.execute(
+            select(FolderExclusion.folder_id, FolderExclusion.user_movie_id).where(
+                FolderExclusion.owner_id == owner_id
+            )
+        ).all()
+    }
+    existing_folders = db.execute(select(Folder).where(Folder.owner_id == owner_id)).scalars().all()
+    folder_by_rule = {f.auto_rule_key: f for f in existing_folders if f.auto_rule_key}
 
     # Apply desired groups while strictly respecting tombstones, manual_renamed, pinned, and exclusions
     folders_created = 0

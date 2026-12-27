@@ -77,6 +77,8 @@ def get_canvas_revision(db: Session, owner_id: UUID, *, for_update: bool = False
         stmt = stmt.with_for_update()
     row = db.execute(stmt).scalar_one_or_none()
     if row is None:
+        if not for_update:
+            return 1  # Pure read-only GET: never hold uncommitted INSERT lock on canvas_state!
         now = datetime.now(UTC)
         row = CanvasState(owner_id=owner_id, revision=1, updated_at=now)
         db.add(row)

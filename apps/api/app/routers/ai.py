@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import CurrentUser, get_current_user
 from app.core.db import get_db
+from app.core.rate_limit import enforce_ai_rate_limit
 from app.models.schema import AiActionLog
 from app.services.ai_patch import (
     PatchOp,
@@ -39,6 +40,7 @@ def ai_canvas_preview(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    enforce_ai_rate_limit(user.id)
     return preview_ai_canvas_patch(db, user.id, payload.prompt)
 
 
@@ -118,4 +120,5 @@ async def ai_recommendations(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    enforce_ai_rate_limit(user.id)
     return await recommend_movies_tonight(db, user.id, payload)

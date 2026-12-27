@@ -156,23 +156,26 @@ async def capture_movie(
         db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    # Background catalog embedding (never blocks capture, never holds open DB tx during external API call)
+    # Background catalog embedding + automatic Auto-Organize so lazy users never have to click a button (Audit #7)
     movie_id_copy = movie.id
-    background_tasks.add_task(_bg_embed_catalog, movie_id_copy)
+    owner_id_copy = user.id
+    background_tasks.add_task(_bg_embed_and_organize, movie_id_copy, owner_id_copy)
     return serialize_user_movie(um, movie)
 
 
-def _bg_embed_catalog(movie_id: UUID) -> None:
+def _bg_embed_and_organize(movie_id: UUID, owner_id: UUID) -> None:
     from sqlalchemy.orm import Session as OrmSession
 
     from app.core.db import get_engine
+    from app.services.auto_organize import run_auto_organize
 
     engine = get_engine()
     with OrmSession(engine) as s:
         m = s.execute(select(MovieCatalog).where(MovieCatalog.id == movie_id)).scalar_one_or_none()
-        if m is not None:
-            if ensure_catalog_embedding(s, m):
-                s.commit()
+        if m is not None and ensure_catalog_embedding(s, m):
+            s.commit()
+    with OrmSession(engine) as s:
+        run_auto_organize(s, owner_id)
 
 
 @router.patch("/movies/{user_movie_id}", response_model=UserMovieOut)
@@ -251,6 +254,7 @@ def delete_user_movie(
 @router.post("/import/bulk-paste")
 async def import_bulk_paste(
     payload: BulkPasteRequest,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -258,17 +262,35 @@ async def import_bulk_paste(
         rows = parse_bulk_paste_lines(payload.raw_text, default_status=payload.default_status)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return await resolve_and_import_rows(db, user.id, rows)
+    res = await resolve_and_import_rows(db, user.id, rows)
+    if res["resolved_count"] > 0:
+        background_tasks.add_task(_bg_auto_organize_only, user.id)
+    return res
 
 
 @router.post("/import/csv")
 async def import_csv(
     payload: CsvImportRequest,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     rows = parse_csv_rows(payload.csv_text, default_status=payload.default_status)
-    return await resolve_and_import_rows(db, user.id, rows)
+    res = await resolve_and_import_rows(db, user.id, rows)
+    if res["resolved_count"] > 0:
+        background_tasks.add_task(_bg_auto_organize_only, user.id)
+    return res
+
+
+def _bg_auto_organize_only(owner_id: UUID) -> None:
+    from sqlalchemy.orm import Session as OrmSession
+
+    from app.core.db import get_engine
+    from app.services.auto_organize import run_auto_organize
+
+    engine = get_engine()
+    with OrmSession(engine) as s:
+        run_auto_organize(s, owner_id)
 
 
 @router.get("/import/pending")

@@ -165,11 +165,18 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
   onNotify,
 }) => {
   const [selectedMovieId, setSelectedMovieId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [aiPrompt, setAiPrompt] = useState("");
   const [isComposing, setIsComposing] = useState(false);
   const [preview, setPreview] = useState<PatchPreviewResponse | null>(null);
+  const [previewIdemKey, setPreviewIdemKey] = useState<string>("");
   const [aiBusy, setAiBusy] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+  const [assignFolderId, setAssignFolderId] = useState("");
+  const [assignMovieId, setAssignMovieId] = useState("");
+  const [linkSrcId, setLinkSrcId] = useState("");
+  const [linkTgtId, setLinkTgtId] = useState("");
+  const [linkLabel, setLinkLabel] = useState("");
 
   const movieMap = useMemo(() => new Map(data.movies.map((m) => [m.id, m])), [data.movies]);
 
@@ -206,6 +213,42 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
     setNewFolderName("");
     await onRefresh();
     onNotify("Đã tạo thư mục mới!");
+  };
+
+  const handleAssignMovieToFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignFolderId || !assignMovieId) return;
+    await apiRequest(`/api/folders/${assignFolderId}/items`, token, {
+      method: "POST",
+      body: JSON.stringify({ user_movie_id: assignMovieId }),
+    });
+    await onRefresh();
+    onNotify("Đã thêm phim vào thư mục!");
+  };
+
+  const handleCreateManualLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkSrcId || !linkTgtId || linkSrcId === linkTgtId || !linkLabel.trim()) return;
+    await apiRequest("/api/links", token, {
+      method: "POST",
+      body: JSON.stringify({
+        source_user_movie_id: linkSrcId,
+        target_user_movie_id: linkTgtId,
+        label: linkLabel.trim(),
+      }),
+    });
+    setLinkLabel("");
+    await onRefresh();
+    onNotify("Đã tạo liên kết thủ công giữa 2 phim!");
+  };
+
+  const handleHideSelectedEdge = async () => {
+    if (!selectedEdgeId) return;
+    const rawId = selectedEdgeId.replace("edge-", "");
+    await apiRequest(`/api/links/${rawId}/hide`, token, { method: "POST" });
+    setSelectedEdgeId(null);
+    await onRefresh();
+    onNotify("Đã ẩn liên kết (Auto-Organize sẽ không hiện lại).");
   };
 
   const { nodes, edges } = useMemo(() => {
@@ -342,6 +385,7 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
         body: JSON.stringify({ prompt: aiPrompt.trim() }),
       });
       setPreview(res);
+      setPreviewIdemKey(`ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
     } catch (err) {
       onNotify(`Lỗi AI: ${(err as Error).message}`);
     } finally {
@@ -359,7 +403,7 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
           prompt: aiPrompt.trim(),
           model_used: preview.model_used,
           base_revision: preview.base_revision,
-          idempotency_key: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          idempotency_key: previewIdemKey || `ui-${Date.now()}`,
           operations: preview.operations,
         }),
       });
@@ -465,6 +509,106 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
         </div>
       )}
 
+      {/* Non-Drag Manual Controls (Accessibility + Full Human Control — Audit #8) */}
+      {data.movies.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            gap: 10,
+            flexWrap: "wrap",
+            alignItems: "center",
+            background: "var(--bg-surface)",
+            padding: "10px 12px",
+            borderRadius: "var(--radius-md)",
+            border: "1px solid var(--border-subtle)",
+            fontSize: "0.86rem",
+          }}
+        >
+          {data.folders.length > 0 && (
+            <form onSubmit={handleAssignMovieToFolder} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <select
+                className="text-input"
+                aria-label="Chọn phim để thêm vào thư mục"
+                value={assignMovieId}
+                onChange={(e) => setAssignMovieId(e.target.value)}
+              >
+                <option value="">Chọn phim...</option>
+                {data.movies.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.movie.title_vi}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="text-input"
+                aria-label="Chọn thư mục đích"
+                value={assignFolderId}
+                onChange={(e) => setAssignFolderId(e.target.value)}
+              >
+                <option value="">Vào thư mục...</option>
+                {data.folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+              <button type="submit" className="btn-secondary">
+                + Xếp vào nhóm
+              </button>
+            </form>
+          )}
+
+          {data.movies.length >= 2 && (
+            <form onSubmit={handleCreateManualLink} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <select
+                className="text-input"
+                aria-label="Phim nguồn liên kết"
+                value={linkSrcId}
+                onChange={(e) => setLinkSrcId(e.target.value)}
+              >
+                <option value="">Nối phim A...</option>
+                {data.movies.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.movie.title_vi}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="text-input"
+                aria-label="Phim đích liên kết"
+                value={linkTgtId}
+                onChange={(e) => setLinkTgtId(e.target.value)}
+              >
+                <option value="">với phim B...</option>
+                {data.movies.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.movie.title_vi}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                className="text-input"
+                style={{ width: 150 }}
+                aria-label="Nhãn đường nối"
+                value={linkLabel}
+                onChange={(e) => setLinkLabel(e.target.value)}
+                placeholder="Lý do nối..."
+              />
+              <button type="submit" className="btn-secondary">
+                Nối 2 phim
+              </button>
+            </form>
+          )}
+
+          {selectedEdgeId && (
+            <button type="button" className="btn-secondary" onClick={() => void handleHideSelectedEdge()}>
+              Ẩn đường nối đang chọn
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Legend */}
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
         <span>Chú thích đường nối:</span>
@@ -486,7 +630,9 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
           onNodeClick={(_e, n) => {
             const um = (n.data as { userMovie?: UserMovie }).userMovie;
             setSelectedMovieId(um ? um.id : null);
+            setSelectedEdgeId(null);
           }}
+          onEdgeClick={(_e, edge) => setSelectedEdgeId(edge.id)}
           onNodeDragStop={handleNodeDragStop}
           proOptions={{ hideAttribution: true }}
         >

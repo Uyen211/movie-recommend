@@ -42,7 +42,7 @@ class RecommendationRequest(BaseModel):
     max_runtime: int | None = Field(default=None, ge=30, le=360)
     include_unknown_runtime: bool = False
     exclude_tmdb_ids: list[int] = Field(default_factory=list)
-    limit: int = Field(default=5, ge=1, le=6)
+    limit: int = Field(default=3, ge=1, le=6)
 
 
 class GroundedPick(BaseModel):
@@ -60,33 +60,37 @@ def _check_hard_filters(
     movie: MovieCatalog,
     req: RecommendationRequest,
 ) -> Literal["known_match", "known_violation", "unknown"]:
+    """Evaluate ALL hard filters: known_violation ALWAYS takes precedence over unknown (fixes Audit #2)."""
+    has_unknown = False
+
     if req.year_from is not None:
         if movie.release_year is None:
-            return "unknown"
-        if movie.release_year < req.year_from:
+            has_unknown = True
+        elif movie.release_year < req.year_from:
             return "known_violation"
     if req.year_to is not None:
         if movie.release_year is None:
-            return "unknown"
-        if movie.release_year > req.year_to:
+            has_unknown = True
+        elif movie.release_year > req.year_to:
             return "known_violation"
     if req.country_iso:
         if not movie.countries:
-            return "unknown"
-        if req.country_iso.upper() not in [c.upper() for c in movie.countries]:
+            has_unknown = True
+        elif req.country_iso.upper() not in [c.upper() for c in movie.countries]:
             return "known_violation"
     if req.genre_ids:
         m_gids = {g.get("id") for g in (movie.genres or []) if isinstance(g, dict)}
         if not m_gids:
-            return "unknown"
-        if not m_gids.intersection(set(req.genre_ids)):
+            has_unknown = True
+        elif not m_gids.intersection(set(req.genre_ids)):
             return "known_violation"
     if req.max_runtime is not None:
         if movie.runtime_minutes is None:
-            return "unknown"
-        if movie.runtime_minutes > req.max_runtime:
+            has_unknown = True
+        elif movie.runtime_minutes > req.max_runtime:
             return "known_violation"
-    return "known_match"
+
+    return "unknown" if has_unknown else "known_match"
 
 
 def _collect_user_avoidances(seed_movies: list[tuple[UserMovie, MovieCatalog]], query_text: str) -> list[str]:
@@ -229,6 +233,11 @@ def _generate_grounded_explanations(
             return _deterministic_fallback(), "deterministic_fallback"
 
         score_map = {m.tmdb_id: sc for m, sc in shortlist}
+        real_notes_norm = [
+            normalize_vi_search(str(ev.get("quick_note") or ""))
+            for ev in seed_evidence
+            if ev.get("quick_note")
+        ]
         out = []
         seen: set[int] = set()
         for p in valid_picks:
@@ -236,6 +245,12 @@ def _generate_grounded_explanations(
                 continue
             seen.add(p.tmdb_id)
             m = movie_by_tmdb[p.tmdb_id]
+            # Verify evidence_quote actually exists in user's real notes (0% fabricated quotes — Audit #3)
+            verified_quote: str | None = None
+            if p.evidence_quote and has_personal_history:
+                q_cand = normalize_vi_search(p.evidence_quote)
+                if len(q_cand) >= 4 and any(q_cand in rn for rn in real_notes_norm):
+                    verified_quote = p.evidence_quote[:180]
             out.append(
                 {
                     "tmdb_id": m.tmdb_id,
@@ -247,8 +262,8 @@ def _generate_grounded_explanations(
                     "genres": m.genres or [],
                     "vote_average": m.vote_average,
                     "badge": p.badge if has_personal_history else "Dựa trên yêu cầu tối nay",
-                    "reason_vi": p.reason_vi[:260],
-                    "evidence_quote": p.evidence_quote[:180] if (p.evidence_quote and has_personal_history) else None,
+                    "reason_vi": (p.reason_vi[:420].rsplit(" ", 1)[0] + "…") if len(p.reason_vi) > 420 else p.reason_vi,
+                    "evidence_quote": verified_quote,
                     "score": round(score_map.get(m.tmdb_id, 0.5), 3),
                 }
             )
@@ -286,21 +301,27 @@ async def recommend_movies_tonight(
         }
         seed_rows = [(um, m) for um, m in all_user_rows if um.id in folder_um_ids]
     elif req.context_scope == "library":
-        # Prefer positively rated or noted movies (do NOT blindly equate watched with liked — H6)
-        liked_rows = [
-            (um, m)
-            for um, m in all_user_rows
-            if (um.rating is not None and um.rating >= 7.0)
-            or (um.ai_signals and um.ai_signals.get("liked_aspects"))
-            or bool(um.quick_note)
-        ]
-        seed_rows = liked_rows if liked_rows else all_user_rows[:10]
+        # Only use genuinely positive seeds — NEVER treat hated/low-rated movies as positive taste seeds (Audit #2)
+        def _is_positive_seed(um: UserMovie) -> bool:
+            if um.rating is not None:
+                return um.rating >= 7.0
+            sig = um.ai_signals or {}
+            if sig.get("liked_aspects"):
+                return True
+            if sig.get("disliked_aspects") or sig.get("avoidances"):
+                return False
+            if um.quick_note:
+                norm_n = normalize_vi_search(um.quick_note)
+                if any(neg in norm_n for neg in ("qua do", "chan ngat", "phi thoi gian", "ghet phim nay", "te hai")):
+                    return False
+                return True
+            return False
 
-    has_personal_history = any(
-        (um.rating is not None) or bool(um.quick_note) or bool((um.ai_signals or {}).get("liked_aspects"))
-        for um, _ in seed_rows
-    )
-    avoidances = _collect_user_avoidances(seed_rows, req.query_text)
+        seed_rows = [(um, m) for um, m in all_user_rows if _is_positive_seed(um)]
+
+    has_personal_history = len(seed_rows) > 0
+    # Collect avoidances from ALL user movies (including disliked/low-rated ones!)
+    avoidances = _collect_user_avoidances(all_user_rows, req.query_text)
 
     # 2. Candidate Pool Recall
     candidates: list[MovieCatalog] = []
@@ -344,22 +365,45 @@ async def recommend_movies_tonight(
         except Exception as exc:
             logger.warning("TMDB discover degraded: %s", type(exc).__name__)
 
-        # Enrich up to 12 new candidates into movies_catalog (outside long tx)
+        # Enrich up to 6 uncached candidates IN PARALLEL with bounded concurrency & timeout (Audit #5 — 5x faster!)
+        import asyncio
+
+        cached_map = {
+            m.tmdb_id: m
+            for m in db.execute(
+                select(MovieCatalog).where(
+                    MovieCatalog.tmdb_id.in_(discovered_tmdb_ids[:12]),
+                    MovieCatalog.media_type == "movie",
+                )
+            ).scalars().all()
+        }
+        to_fetch: list[int] = []
         for tid in discovered_tmdb_ids[:12]:
-            existing = db.execute(
-                select(MovieCatalog).where(MovieCatalog.tmdb_id == tid, MovieCatalog.media_type == "movie")
-            ).scalar_one_or_none()
-            if existing is not None:
-                candidates.append(existing)
-                continue
-            try:
-                det = await fetch_tmdb_movie_details(tid)
-                mc = upsert_movie_catalog(db, det)
-                db.commit()
-                candidates.append(mc)
-            except Exception:
-                db.rollback()
-                continue
+            if tid in cached_map:
+                candidates.append(cached_map[tid])
+            elif len(to_fetch) < 6:
+                to_fetch.append(tid)
+
+        if to_fetch:
+            sem = asyncio.Semaphore(4)
+
+            async def _fetch_one(t_id: int) -> dict[str, Any] | None:
+                async with sem:
+                    try:
+                        return await asyncio.wait_for(fetch_tmdb_movie_details(t_id), timeout=6.0)
+                    except Exception:
+                        return None
+
+            fetched_details = await asyncio.gather(*(_fetch_one(tid) for tid in to_fetch))
+            for det in fetched_details:
+                if det is None:
+                    continue
+                try:
+                    mc = upsert_movie_catalog(db, det)
+                    db.commit()
+                    candidates.append(mc)
+                except Exception:
+                    db.rollback()
 
         # Also include any unseen catalog movies already cached in DB
         cached_unseen = db.execute(

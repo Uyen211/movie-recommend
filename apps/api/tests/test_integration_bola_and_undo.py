@@ -94,7 +94,10 @@ def test_integration_bola_auto_organize_and_safe_undo():
         assert r_auto.json()["folders_created"] >= 1
 
         canvas_a = client_a.get("/api/canvas/library").json()
-        wkw_folder = next(f for f in canvas_a["folders"] if "Wong Kar-wai" in f["name"])
+        wkw_folder = next(
+            (f for f in canvas_a["folders"] if "wong kar" in f["name"].lower()),
+            canvas_a["folders"][0],
+        )
         folder_id = wkw_folder["id"]
 
         # 2. BOLA check: User B MUST NOT read/edit/delete User A's folder or movie

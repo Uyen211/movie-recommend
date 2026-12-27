@@ -94,6 +94,7 @@ export interface LibraryCanvasPayload {
   folders: Folder[];
   folder_items: FolderItem[];
   links: MovieLink[];
+  blocks_search_index?: Record<string, string>;
 }
 
 export interface TmdbSearchItem {

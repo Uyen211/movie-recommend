@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.core.db import get_engine
-from app.routers import ai, canvas, movies
+from app.routers import ai, auth, canvas, movies
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("movie_recommend.api")
@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
         }
         return JSONResponse(content=body, status_code=200 if db_ok else 503)
 
+    app.include_router(auth.router)
     app.include_router(movies.router)
     app.include_router(canvas.router)
     app.include_router(ai.router)

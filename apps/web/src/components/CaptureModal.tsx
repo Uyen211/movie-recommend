@@ -21,7 +21,23 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({ token, onClose, onCa
   const [importing, setImporting] = useState(false);
   const [importSummary, setImportSummary] = useState<string | null>(null);
   const [pendingItems, setPendingItems] = useState<PendingImportItem[]>([]);
+  const [pendingSearch, setPendingSearch] = useState<Record<string, string>>({});
+  const [pendingSearchResults, setPendingSearchResults] = useState<Record<string, TmdbSearchItem[]>>({});
   const [error, setError] = useState<string | null>(null);
+
+  const searchForPendingUrl = async (pendingId: string) => {
+    const q = (pendingSearch[pendingId] || "").trim();
+    if (q.length < 2) return;
+    try {
+      const res = await apiRequest<{ results: TmdbSearchItem[] }>(
+        `/api/tmdb/search?q=${encodeURIComponent(q)}`,
+        token
+      );
+      setPendingSearchResults((prev) => ({ ...prev, [pendingId]: res.results.slice(0, 4) }));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
 
   const abortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
@@ -108,12 +124,14 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({ token, onClose, onCa
         resolved_count: number;
         pending_count: number;
         failed_count: number;
+        truncated_count?: number;
       }>("/api/import/bulk-paste", token, {
         method: "POST",
         body: JSON.stringify({ raw_text: pasteText, default_status: pasteStatus }),
       });
+      const truncNote = res.truncated_count ? ` · Đã cắt ${res.truncated_count} dòng vượt giới hạn 200/lượt` : "";
       setImportSummary(
-        `Đã lưu ${res.resolved_count} phim · Cần chọn bản phim: ${res.pending_count} · Không khớp: ${res.failed_count}`
+        `Đã lưu ${res.resolved_count} phim · Cần chọn bản phim: ${res.pending_count} · Không khớp: ${res.failed_count}${truncNote}`
       );
       await loadPending();
       onCaptured(`Nhập nhanh xong ${res.resolved_count} phim!`);
@@ -354,24 +372,43 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({ token, onClose, onCa
             {pendingItems.length === 0 ? (
               <p style={{ color: "var(--text-secondary)" }}>Không có dòng phim nào đang chờ chọn bản phim.</p>
             ) : (
-              pendingItems.map((p) => (
-                <div key={p.id} style={{ background: "var(--bg-elevated)", padding: 12, borderRadius: 8 }}>
-                  <div style={{ fontWeight: 600, marginBottom: 8 }}>Chọn bản phim cho: “{p.raw_input}”</div>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {p.candidates.map((c) => (
-                      <button
-                        key={c.tmdb_id}
-                        type="button"
-                        className="btn-secondary"
-                        disabled={busyId === c.tmdb_id}
-                        onClick={() => resolvePending(p.id, c.tmdb_id)}
-                      >
-                        {c.title_vi} ({c.release_year || "?"})
-                      </button>
-                    ))}
+              pendingItems.map((p) => {
+                const cands = p.candidates.length > 0 ? p.candidates : pendingSearchResults[p.id] || [];
+                return (
+                  <div key={p.id} style={{ background: "var(--bg-elevated)", padding: 12, borderRadius: 8 }}>
+                    <div style={{ fontWeight: 600, marginBottom: 8 }}>Chọn bản phim cho: “{p.raw_input}”</div>
+                    {p.candidates.length === 0 && (
+                      <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+                        <input
+                          type="text"
+                          className="text-input"
+                          style={{ flex: 1 }}
+                          aria-label="Tìm tên phim cho link đã dán"
+                          value={pendingSearch[p.id] || ""}
+                          onChange={(e) => setPendingSearch((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                          placeholder="Gõ tên phim liên quan tới link này..."
+                        />
+                        <button type="button" className="btn-secondary" onClick={() => void searchForPendingUrl(p.id)}>
+                          Tìm phim
+                        </button>
+                      </div>
+                    )}
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {cands.map((c) => (
+                        <button
+                          key={c.tmdb_id}
+                          type="button"
+                          className="btn-secondary"
+                          disabled={busyId === c.tmdb_id}
+                          onClick={() => resolvePending(p.id, c.tmdb_id)}
+                        >
+                          {c.title_vi} ({c.release_year || "?"})
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}

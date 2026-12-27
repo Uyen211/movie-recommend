@@ -65,6 +65,8 @@ def parse_csv_rows(csv_text: str, default_status: str = "watched") -> list[Parse
     reader = csv.DictReader(io.StringIO(cleaned))
     if not reader.fieldnames:
         return []
+    field_lower = {f.strip().lower() for f in reader.fieldnames if f}
+    is_letterboxd_scale = "letterboxd uri" in field_lower
     rows: list[ParsedImportRow] = []
     for rec in reader:
         norm_rec = {k.strip().lower(): (v or "").strip() for k, v in rec.items() if k}
@@ -79,6 +81,9 @@ def parse_csv_rows(csv_text: str, default_status: str = "watched") -> list[Parse
             try:
                 r_val = float(rating_str)
                 if 0.0 <= r_val <= 10.0:
+                    # Normalize 5-star Letterboxd ratings to 10-point scale so taste scoring isn't skewed (Audit #6)
+                    if is_letterboxd_scale and r_val <= 5.0:
+                        r_val = round(r_val * 2.0, 1)
                     rating = r_val
             except ValueError:
                 rating = None
@@ -196,7 +201,9 @@ async def resolve_and_import_rows(
     pending_items: list[dict[str, object]] = []
     failed_items: list[dict[str, str]] = []
 
-    for row in rows[:50]:
+    max_batch = 200
+    truncated_count = max(0, len(rows) - max_batch)
+    for row in rows[:max_batch]:
         try:
             if row.tmdb_id is not None:
                 details = await fetch_tmdb_movie_details(row.tmdb_id)
@@ -283,6 +290,7 @@ async def resolve_and_import_rows(
         "resolved_count": len(resolved_items),
         "pending_count": len(pending_items),
         "failed_count": len(failed_items),
+        "truncated_count": truncated_count,
         "resolved": resolved_items,
         "pending": pending_items,
         "failed": failed_items,

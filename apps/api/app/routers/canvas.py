@@ -98,6 +98,14 @@ def get_library_canvas(
     links = db.execute(
         select(MovieLink).where(MovieLink.owner_id == user.id, MovieLink.hidden.is_(False))
     ).scalars().all()
+    blocks = db.execute(
+        select(MovieCanvasBlock.user_movie_id, MovieCanvasBlock.title, MovieCanvasBlock.content).where(
+            MovieCanvasBlock.owner_id == user.id
+        )
+    ).all()
+    blocks_by_movie: dict[str, list[str]] = {}
+    for um_id, b_title, b_content in blocks:
+        blocks_by_movie.setdefault(str(um_id), []).append(f"{b_title or ''} {b_content}")
 
     return {
         "revision": rev,
@@ -105,6 +113,7 @@ def get_library_canvas(
         "folders": [FolderOut.model_validate(f, from_attributes=True) for f in folders],
         "folder_items": [FolderItemOut.model_validate(fi, from_attributes=True) for fi in items],
         "links": [MovieLinkOut.model_validate(lk, from_attributes=True) for lk in links],
+        "blocks_search_index": {k: " ".join(v) for k, v in blocks_by_movie.items()},
     }
 
 

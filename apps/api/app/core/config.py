@@ -20,7 +20,7 @@ def _load_env_md_fallback() -> None:
         env_md = parent / ".env.md"
         if env_md.exists():
             for line in env_md.read_text(encoding="utf-8").splitlines():
-                m = re.match(r"^([A-Z0-9_]+)=(.+)$", line.strip())
+                m = re.match(r"^([A-Za-z0-9_]+)=(.+)$", line.strip())
                 if m and m.group(1) not in os.environ:
                     os.environ[m.group(1)] = m.group(2).strip()
             return

@@ -30,7 +30,10 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
   const [watchUrl, setWatchUrl] = useState(userMovie.watch_url || "");
   const [saving, setSaving] = useState(false);
 
+  const draftKey = `cinecanvas:draft:${userMovie.id}`;
   const [blocks, setBlocks] = useState<CanvasBlock[]>([]);
+  const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
+  const [editingBlockText, setEditingBlockText] = useState("");
   const [newBlockType, setNewBlockType] = useState<CanvasBlock["block_type"]>("scene");
   const [newBlockTitle, setNewBlockTitle] = useState("");
   const [newBlockContent, setNewBlockContent] = useState("");
@@ -39,16 +42,37 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
   useEffect(() => {
     setStatus(userMovie.status);
     setRating(userMovie.rating != null ? String(userMovie.rating) : "");
-    setQuickNote(userMovie.quick_note || "");
+    // Restore unsaved local draft if present (Audit #10)
+    let initialNote = userMovie.quick_note || "";
+    try {
+      const savedDraft = localStorage.getItem(draftKey);
+      if (savedDraft !== null && savedDraft !== initialNote) {
+        initialNote = savedDraft;
+      }
+    } catch {
+      // ignore
+    }
+    setQuickNote(initialNote);
     setDiscoveryUrl(userMovie.discovery_url || "");
     setWatchUrl(userMovie.watch_url || "");
-    void loadBlocks();
+    const ctrl = new AbortController();
+    void loadBlocks(ctrl.signal);
+    return () => ctrl.abort();
   }, [userMovie.id]);
 
-  const loadBlocks = async () => {
+  const loadBlocks = async (signal?: AbortSignal) => {
     try {
-      const data = await apiRequest<CanvasBlock[]>(`/api/movies/${userMovie.id}/canvas`, token);
-      setBlocks(data);
+      const data = await apiRequest<CanvasBlock[]>(`/api/movies/${userMovie.id}/canvas`, token, { signal });
+      if (!signal?.aborted) setBlocks(data);
+    } catch {
+      // ignore aborted/transient
+    }
+  };
+
+  const handleQuickNoteChange = (val: string) => {
+    setQuickNote(val);
+    try {
+      localStorage.setItem(draftKey, val);
     } catch {
       // ignore
     }
@@ -70,6 +94,11 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
           watch_url: watchUrl,
         }),
       });
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {
+        // ignore
+      }
       await onRefresh();
       onNotify("Đã lưu nhật ký phim! AI đang tự động trích xuất cảm xúc & liên kết nền.");
     } catch (err) {
@@ -77,6 +106,19 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveBlockEdit = async (blockId: string) => {
+    if (!editingBlockText.trim()) return;
+    await apiRequest(`/api/movies/${userMovie.id}/canvas/blocks/${blockId}`, token, {
+      method: "PATCH",
+      body: JSON.stringify({ content: editingBlockText.trim() }),
+    });
+    setEditingBlockId(null);
+    setEditingBlockText("");
+    await loadBlocks();
+    await onRefresh();
+    onNotify("Đã cập nhật nội dung thẻ Canvas!");
   };
 
   const handleRemoveAiSignal = async (field: "liked_aspects" | "disliked_aspects" | "avoidances" | "mood_tags", val: string) => {
@@ -165,25 +207,68 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
             <div style={{ width: 220, textAlign: "left" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span className="badge badge-neutral">{b.block_type}</span>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  style={{ minHeight: 24, padding: "0 6px" }}
-                  onClick={() => void handleDeleteBlock(b.id)}
-                >
-                  ×
-                </button>
+                <div style={{ display: "flex", gap: 4 }}>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ minHeight: 24, padding: "0 6px", fontSize: "0.74rem" }}
+                    onClick={() => {
+                      setEditingBlockId(b.id);
+                      setEditingBlockText(b.content);
+                    }}
+                  >
+                    Sửa
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ minHeight: 24, padding: "0 6px" }}
+                    onClick={() => void handleDeleteBlock(b.id)}
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
               {b.title && <div style={{ fontWeight: 600, marginTop: 4 }}>{b.title}</div>}
-              <div style={{ fontSize: "0.82rem", marginTop: 4, whiteSpace: "pre-wrap" }}>
-                {b.block_type === "link" && isSafeHttpUrl(b.content) ? (
-                  <a href={b.content} target="_blank" rel="noopener noreferrer" style={{ color: "#93c5fd" }}>
-                    {b.content}
-                  </a>
-                ) : (
-                  b.content
-                )}
-              </div>
+              {editingBlockId === b.id ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+                  <textarea
+                    className="text-area"
+                    rows={3}
+                    value={editingBlockText}
+                    onChange={(e) => setEditingBlockText(e.target.value)}
+                    aria-label="Sửa nội dung thẻ"
+                  />
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      style={{ minHeight: 26, fontSize: "0.75rem", padding: "2px 8px" }}
+                      onClick={() => void handleSaveBlockEdit(b.id)}
+                    >
+                      Lưu
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{ minHeight: 26, fontSize: "0.75rem" }}
+                      onClick={() => setEditingBlockId(null)}
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ fontSize: "0.82rem", marginTop: 4, whiteSpace: "pre-wrap" }}>
+                  {b.block_type === "link" && isSafeHttpUrl(b.content) ? (
+                    <a href={b.content} target="_blank" rel="noopener noreferrer" style={{ color: "#93c5fd" }}>
+                      {b.content}
+                    </a>
+                  ) : (
+                    b.content
+                  )}
+                </div>
+              )}
               {linked && (
                 <button
                   type="button"
@@ -209,7 +294,7 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
     });
 
     return base;
-  }, [userMovie, blocks, allMovies]);
+  }, [userMovie, blocks, allMovies, editingBlockId, editingBlockText]);
 
   const flowEdges = useMemo(
     () =>
@@ -291,7 +376,7 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
               className="text-area"
               rows={4}
               value={quickNote}
-              onChange={(e) => setQuickNote(e.target.value)}
+              onChange={(e) => handleQuickNoteChange(e.target.value)}
               placeholder="VD: Đoạn hai người đứng chờ xe làm mình nhớ đến In the Mood for Love. Không thích kết buồn."
             />
           </label>

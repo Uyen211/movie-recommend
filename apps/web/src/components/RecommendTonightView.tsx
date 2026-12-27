@@ -39,8 +39,27 @@ export const RecommendTonightView: React.FC<RecommendTonightViewProps> = ({
   const [picks, setPicks] = useState<RecommendationPick[]>([]);
   const [modelUsed, setModelUsed] = useState<string | null>(null);
   const [messageVi, setMessageVi] = useState<string | null>(null);
-  const [dismissedIds, setDismissedIds] = useState<number[]>([]);
+  const [dismissedIds, setDismissedIds] = useState<number[]>(() => {
+    try {
+      const raw = sessionStorage.getItem("cinecanvas:dismissed_tonight");
+      return raw ? (JSON.parse(raw) as number[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [savingId, setSavingId] = useState<number | null>(null);
+
+  const dismissTonight = (tmdbId: number) => {
+    setDismissedIds((prev) => {
+      const next = prev.includes(tmdbId) ? prev : [...prev, tmdbId];
+      try {
+        sessionStorage.setItem("cinecanvas:dismissed_tonight", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const toggleGenre = (id: number) => {
     setSelectedGenres((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -67,7 +86,7 @@ export const RecommendTonightView: React.FC<RecommendTonightViewProps> = ({
           country_iso: countryIso || null,
           max_runtime: maxRuntime ? Number(maxRuntime) : null,
           exclude_tmdb_ids: dismissedIds,
-          limit: 5,
+          limit: 3,
         }),
       });
       setPicks(res.picks);
@@ -273,7 +292,7 @@ export const RecommendTonightView: React.FC<RecommendTonightViewProps> = ({
                 “{spotlight.evidence_quote}”
               </blockquote>
             )}
-            <div style={{ display: "flex", gap: 10, marginTop: "auto" }}>
+            <div style={{ display: "flex", gap: 10, marginTop: "auto", flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="btn-primary"
@@ -282,10 +301,19 @@ export const RecommendTonightView: React.FC<RecommendTonightViewProps> = ({
               >
                 + Lưu vào Muốn xem
               </button>
+              <a
+                href={`https://www.justwatch.com/vn/tim-kiem?q=${encodeURIComponent(spotlight.original_title || spotlight.title_vi)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary"
+                style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+              >
+                Tìm nguồn xem ↗
+              </a>
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => setDismissedIds((prev) => [...prev, spotlight.tmdb_id])}
+                onClick={() => dismissTonight(spotlight.tmdb_id)}
               >
                 Không hợp tối nay
               </button>
@@ -344,7 +372,7 @@ export const RecommendTonightView: React.FC<RecommendTonightViewProps> = ({
                     type="button"
                     className="btn-ghost"
                     style={{ minHeight: 30, fontSize: "0.82rem" }}
-                    onClick={() => setDismissedIds((prev) => [...prev, p.tmdb_id])}
+                    onClick={() => dismissTonight(p.tmdb_id)}
                   >
                     Bỏ qua
                   </button>

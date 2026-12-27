@@ -1,0 +1,33 @@
+{
+  "version": "2.2.0",
+  "baseUrl": "http://127.0.0.1:3001",
+  "routesChecked": [
+    "/"
+  ],
+  "screenshots": [
+    "D:\\Projects_Code\\Web_App_Software\\MovieRecommendation\\docs\\testing\\visual-gate\\desktop-1440-root.png",
+    "D:\\Projects_Code\\Web_App_Software\\MovieRecommendation\\docs\\testing\\visual-gate\\mobile-390-root.png"
+  ],
+  "routeReports": [
+    {
+      "route": "/",
+      "url": "http://127.0.0.1:3001/",
+      "metrics": {
+        "fontFamily": "\"Be Vietnam Pro\", \"Noto Sans\", system-ui, -apple-system, sans-serif",
+        "backgroundColor": "rgb(11, 11, 15)",
+        "cssRuleCount": 157,
+        "accessibleSheets": 1,
+        "customCssVars": 22,
+        "hasRawJson": false,
+        "hasRawUuid": false,
+        "textLength": 185
+      },
+      "consoleErrors": [],
+      "networkFailures": [],
+      "mobileOverflow": false
+    }
+  ],
+  "warnings": [],
+  "failures": [],
+  "verdict": "PASS"
+}

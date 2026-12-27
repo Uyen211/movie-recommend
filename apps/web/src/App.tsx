@@ -51,14 +51,22 @@ export const App: React.FC = () => {
   const token = session?.access_token || "";
   const userId = session?.user?.id || "";
   const activeUserIdRef = React.useRef(userId);
-  activeUserIdRef.current = userId;
+  const sessionGenRef = React.useRef(0);
+  const libraryAbortRef = React.useRef<AbortController | null>(null);
+
+  if (activeUserIdRef.current !== userId) {
+    activeUserIdRef.current = userId;
+    sessionGenRef.current += 1;
+    libraryAbortRef.current?.abort();
+  }
 
   const notify = useCallback((msg: string, undoLogId?: string) => {
     setToast({ msg, undoLogId });
   }, []);
 
-  // Reset all client state when switching accounts to prevent cross-account UI leak (High #1)
+  // Reset all client state & abort in-flight requests on account switch (closes P0 #4)
   useEffect(() => {
+    libraryAbortRef.current?.abort();
     setLibraryData({ revision: 1, movies: [], folders: [], folder_items: [], links: [] });
     setSelectedMovieId(null);
     setRecFolderId(null);
@@ -67,19 +75,26 @@ export const App: React.FC = () => {
 
   const fetchLibrary = useCallback(async (signal?: AbortSignal) => {
     if (!token) return;
+    const reqGen = sessionGenRef.current;
     const reqUserId = activeUserIdRef.current;
+    libraryAbortRef.current?.abort();
+    const localCtrl = new AbortController();
+    libraryAbortRef.current = localCtrl;
+    const effSignal = signal || localCtrl.signal;
     setLoading(true);
     try {
-      const data = await apiRequest<LibraryCanvasPayload>("/api/canvas/library", token, { signal });
-      if (!signal?.aborted && activeUserIdRef.current === reqUserId) {
+      const data = await apiRequest<LibraryCanvasPayload>("/api/canvas/library", token, { signal: effSignal });
+      if (!effSignal.aborted && sessionGenRef.current === reqGen && activeUserIdRef.current === reqUserId) {
         setLibraryData(data);
       }
     } catch (err) {
-      if ((err as Error).name !== "AbortError" && activeUserIdRef.current === reqUserId) {
+      if ((err as Error).name !== "AbortError" && sessionGenRef.current === reqGen && activeUserIdRef.current === reqUserId) {
         notify(`Không thể tải thư viện: ${(err as Error).message}`);
       }
     } finally {
-      if (!signal?.aborted && activeUserIdRef.current === reqUserId) setLoading(false);
+      if (!effSignal.aborted && sessionGenRef.current === reqGen && activeUserIdRef.current === reqUserId) {
+        setLoading(false);
+      }
     }
   }, [token, notify]);
 
@@ -133,13 +148,15 @@ export const App: React.FC = () => {
   const filteredMovies = useMemo(() => {
     const q = isComposing ? "" : normalizeViSearch(searchQuery);
     if (!q) return libraryData.movies;
+    const blocksIdx = libraryData.blocks_search_index || {};
     return libraryData.movies.filter(
       (um) =>
         normalizeViSearch(um.movie.title_vi).includes(q) ||
         normalizeViSearch(um.movie.original_title).includes(q) ||
-        normalizeViSearch(um.quick_note || "").includes(q)
+        normalizeViSearch(um.quick_note || "").includes(q) ||
+        normalizeViSearch(blocksIdx[um.id] || "").includes(q)
     );
-  }, [libraryData.movies, searchQuery, isComposing]);
+  }, [libraryData.movies, libraryData.blocks_search_index, searchQuery, isComposing]);
 
   const selectedMovie = useMemo(
     () => libraryData.movies.find((m) => m.id === selectedMovieId) || null,

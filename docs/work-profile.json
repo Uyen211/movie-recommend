@@ -1,0 +1,51 @@
+{
+  "schema_version": "3.0.0",
+  "project_name": "MovieRecommendation",
+  "project_root": "D:/Projects_Code/Web_App_Software/MovieRecommendation",
+  "mode": "greenfield",
+  "owner": "User (Developer & Product Owner)",
+  "goal": "Xây dựng web lưu trữ nhật ký phim tự động (auto-organize + 2-level interactive canvas + AI-assisted editing) và gợi ý phim mới theo ngữ cảnh thư viện/thư mục/cảm nhận tiếng Việt cho người mê phim nhưng cực kỳ lười sắp xếp.",
+  "product_surfaces": [
+    "web",
+    "backend-service"
+  ],
+  "active_packs": [
+    "platform/web",
+    "platform/backend-service",
+    "language/typescript",
+    "language/python"
+  ],
+  "pack_precedence_tie_break": {
+    "platform_tie": {
+      "tie": ["platform/web (50)", "platform/backend-service (50)"],
+      "resolution": "platform/backend-service governs API contracts, Supabase JWKS auth/BOLA/RLS invariants, AI pipeline guardrails, external API timeouts, and persistence transactions; platform/web governs browser UI/UX, Vietnamese/IME safety, Design Intent, Motion Contract, and WCAG 2.2 accessibility."
+    },
+    "language_tie": {
+      "tie": ["language/typescript (40)", "language/python (40)"],
+      "resolution": "language/typescript governs apps/web (Vite React + @xyflow/react + generated OpenAPI types); language/python governs apps/api (FastAPI + Pydantic v2 + SQLAlchemy/psycopg3 + google-genai + NumPy + AI evals)."
+    }
+  },
+  "process_budget": "standard",
+  "git_policy": {
+    "remote_url_source": ".env.md (GITHUB)",
+    "push_cadence": "Commit & push sau mỗi giai đoạn / cụm slice hoàn tất (được người dùng yêu cầu trực tiếp)",
+    "secret_guard": "Bắt buộc tạo .gitignore loại trừ .env, .env.md, .env.* và chạy safety_scan.py trước mỗi lần commit/push"
+  },
+  "exclusions": [
+    "Không chiếu phim trực tuyến (video streaming) hoặc tự động theo dõi tiến độ từng phút/tập",
+    "Không làm mạng xã hội công khai (follow/feed/comment công khai) trong MVP",
+    "Không tách thành 3 service (TS API + Python AI riêng) ở MVP; dùng 2 service gọn (web TS + api Python) để tối ưu Docker RAM 3.68 GiB",
+    "Không chạy full local Supabase stack trong Docker (do Docker RAM 3.68 GiB < 6 GiB); dùng Hosted Supabase dev DB đã cấu hình",
+    "Không chỉnh sửa bất kỳ file nào trong D:/Projects_Code/Web_App_Software/build-skill (chỉ đọc)"
+  ],
+  "unknowns": [
+    "Phiên bản thực tế của pgvector extension trên Hosted Supabase project hiện tại (cần kiểm tra ở spike Giai đoạn 2)",
+    "Chất lượng thực tế của gemini-embedding-2 (768 vs 1536 chiều) và gemini-3.5-flash-lite / gemini-helium trên tiếng Việt có phủ định/tiếng lóng (cần benchmark bằng bộ eval tiếng Việt)",
+    "Hiệu năng render @xyflow/react v13 với 150–300 poster có ảnh thật và mức đỉnh RAM Docker khi build/run dưới 3.68 GiB"
+  ],
+  "reprofile_triggers": [
+    "Số lượng phim cá nhân vượt >5.000 phim/user cần chuyển sang HNSW có iterative scan cho personal search",
+    "Offline evals chứng minh Agglomerative/HDBSCAN (scikit-learn) vượt trội rõ rệt so với baseline mutual-kNN NumPy",
+    "Thêm tính năng chia sẻ công khai / mạng xã hội hoặc chế độ offline-first"
+  ]
+}

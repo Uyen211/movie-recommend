@@ -1,0 +1,25 @@
+{
+  "version": "2.2.0",
+  "timestamp_utc": "2026-12-27T14:46:40.455938+00:00",
+  "root": "D:\\Projects_Code\\Web_App_Software\\MovieRecommendation",
+  "os": "Windows 11",
+  "python": "3.12.10",
+  "node": "v22.16.0",
+  "npm": "10.9.2",
+  "docker_version": "29.9.3",
+  "docker_ram_gib": 3.68,
+  "ports_127_0_0_1": {
+    "3000": "BUSY",
+    "3001": "FREE",
+    "5173": "BUSY",
+    "5432": "FREE",
+    "8000": "FREE",
+    "8080": "FREE"
+  },
+  "env_example_keys": [],
+  "env_classification_no_secrets": {},
+  "architectural_recommendations": [
+    "Docker RAM is 3.68 GiB (< 6 GiB). Avoid running heavy full local DB/Supabase stacks; run the app container in Docker and connect to a hosted dev DB if configured.",
+    "Port 3000 is BUSY on host; pick a verified FREE loopback port (3001, 8000, 8080) in compose.yaml."
+  ]
+}

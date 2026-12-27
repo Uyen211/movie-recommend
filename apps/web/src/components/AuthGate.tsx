@@ -19,12 +19,21 @@ export const AuthGate: React.FC = () => {
         const { error: err } = await supabase.auth.signInWithPassword({ email, password });
         if (err) throw err;
       } else {
-        const { data, error: err } = await supabase.auth.signUp({ email, password });
-        if (err) throw err;
-        if (!data.session) {
-          setNotice("Đã tạo tài khoản! Hãy kiểm tra email xác nhận hoặc đăng nhập ngay.");
-          setMode("signin");
+        const apiBase = (import.meta.env.VITE_API_BASE_URL as string) || "http://127.0.0.1:8000";
+        const regRes = await fetch(`${apiBase}/api/auth/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+        if (!regRes.ok) {
+          const errData = await regRes.json().catch(() => ({}));
+          throw new Error(errData.detail || "Không thể đăng ký tài khoản lúc này");
         }
+        const { error: signInErr } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (signInErr) throw signInErr;
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể đăng nhập lúc này");

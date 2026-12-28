@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { apiRequest, Folder, RecommendationPick } from "../lib/api";
+import { NoctaraMoth } from "./NoctaraMoth";
 
 interface RecommendTonightViewProps {
   token: string;
@@ -115,14 +116,20 @@ export const RecommendTonightView: React.FC<RecommendTonightViewProps> = ({
   const visiblePicks = picks.filter((p) => !dismissedIds.includes(p.tmdb_id));
   const spotlight = visiblePicks[0];
   const alternatives = visiblePicks.slice(1);
+  const oracleMood = loading ? "curious" : messageVi ? "oops" : spotlight ? "sparkle" : "idle";
 
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div>
-        <h1 style={{ margin: "0 0 6px", fontSize: "1.5rem" }}>Tối nay xem gì?</h1>
-        <p style={{ margin: 0, color: "var(--text-secondary)" }}>
-          Kết hợp gu phim, nhật ký cảm xúc của bạn và điều bạn muốn xem (hoặc muốn tránh) ngay lúc này.
-        </p>
+      <div className="spotlight-banner" style={{ marginBottom: 0 }}>
+        <div>
+          <h1 className="font-display" style={{ margin: "0 0 4px", fontSize: "1.8rem" }}>
+            Tối nay xem gì?
+          </h1>
+          <p style={{ margin: 0, color: "var(--text-secondary)" }}>
+            Đài chiêm tinh điện ảnh kết hợp gu phim, nhật ký cảm xúc và điều bạn muốn xem (hoặc tránh) ngay lúc này.
+          </p>
+        </div>
+        <NoctaraMoth mood={oracleMood} size={72} title="Bướm Đêm Gợi Ý" />
       </div>
 
       <form

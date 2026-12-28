@@ -333,10 +333,10 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
         lk.target_user_movie_id === selectedMovieId;
       const stroke =
         lk.link_source === "user_note"
-          ? "#fbbf24"
+          ? "#f5f3ff"
           : lk.link_source === "ai_inferred"
-          ? "#c084fc"
-          : "#60a5fa";
+          ? "#b8a1ff"
+          : "#7fe0d6";
       eList.push({
         id: `edge-${lk.id}`,
         source: src,
@@ -345,12 +345,12 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
         animated: lk.link_source === "ai_inferred" && isHighlighted,
         style: {
           stroke,
-          strokeWidth: isHighlighted ? 2.4 : 1,
+          strokeWidth: isHighlighted ? 2.4 : 1.1,
           strokeDasharray: lk.link_source === "ai_inferred" ? "6 4" : undefined,
-          opacity: isHighlighted ? 1 : 0.22,
+          opacity: isHighlighted ? 1 : 0.24,
         },
-        labelStyle: { fill: "#f5f5f7", fontSize: 11, fontWeight: 600 },
-        labelBgStyle: { fill: "#17171f", fillOpacity: 0.92 },
+        labelStyle: { fill: "#f5f3ff", fontSize: 11, fontWeight: 600 },
+        labelBgStyle: { fill: "#1b1d33", fillOpacity: 0.92 },
       });
     }
 
@@ -613,7 +613,7 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
         <span>Chú thích đường nối:</span>
         <span className="badge badge-meta">━━ Metadata (Đạo diễn / Loạt phim)</span>
-        <span className="badge" style={{ background: "#3b2c0a", color: "#fbbf24" }}>
+        <span className="badge" style={{ background: "rgba(245, 243, 255, 0.12)", color: "#f5f3ff" }}>
           ━━ Nhật ký của bạn
         </span>
         <span className="badge badge-ai">- - AI gợi ý cùng không khí</span>
@@ -636,9 +636,9 @@ export const LibraryCanvasView: React.FC<LibraryCanvasViewProps> = ({
           onNodeDragStop={handleNodeDragStop}
           proOptions={{ hideAttribution: true }}
         >
-          <Background color="#2a2a38" gap={20} />
+          <Background color="rgba(184, 161, 255, 0.22)" gap={22} />
           <Controls />
-          <MiniMap nodeColor="#b91c32" maskColor="rgba(11,11,15,0.75)" />
+          <MiniMap nodeColor="#b8a1ff" maskColor="rgba(15, 16, 32, 0.78)" />
         </ReactFlow>
       </div>
     </section>

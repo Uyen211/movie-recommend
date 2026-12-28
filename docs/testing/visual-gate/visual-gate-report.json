@@ -14,13 +14,13 @@
       "url": "http://127.0.0.1:3001/",
       "metrics": {
         "fontFamily": "\"Be Vietnam Pro\", \"Noto Sans\", system-ui, -apple-system, sans-serif",
-        "backgroundColor": "rgb(11, 11, 15)",
-        "cssRuleCount": 157,
+        "backgroundColor": "rgb(15, 16, 32)",
+        "cssRuleCount": 192,
         "accessibleSheets": 1,
-        "customCssVars": 22,
+        "customCssVars": 29,
         "hasRawJson": false,
         "hasRawUuid": false,
-        "textLength": 185
+        "textLength": 576
       },
       "consoleErrors": [],
       "networkFailures": [],

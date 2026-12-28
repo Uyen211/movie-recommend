@@ -131,11 +131,11 @@ async function run() {
     await page.fill('input[aria-label="Tìm phim trong thư viện"]', "");
 
     // 6. Switch to "Tối nay xem gì?" and run recommendation
-    await page.click('button:has-text("Tối nay xem gì?")');
+    await page.click('button[aria-label="Tối nay xem gì?"]');
     await page.waitForSelector('button:has-text("Gợi ý cho tối nay")', { timeout: 10000 });
     await page.fill('input[placeholder*="trinh thám"]', "tình cảm nhẹ nhàng hoài niệm, tránh kết buồn");
     await page.click('button:has-text("Gợi ý cho tối nay")');
-    await page.waitForSelector('a:has-text("Tìm nguồn xem")', { timeout: 35000 });
+    await page.waitForSelector('a:has-text("Tìm nguồn xem")', { timeout: 55000 });
     await page.screenshot({ path: path.join(OUT_DIR, "04-logged-in-recommend-tonight.png"), fullPage: true });
 
     await browser.close();

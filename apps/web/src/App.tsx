@@ -21,6 +21,7 @@ export const App: React.FC = () => {
   const [viewMode, setViewMode] = useState<"rail" | "canvas">("rail");
   const [selectedMovieId, setSelectedMovieId] = useState<string | null>(null);
   const [recFolderId, setRecFolderId] = useState<string | null>(null);
+  const [heroIndex, setHeroIndex] = useState(0);
 
   const [libraryData, setLibraryData] = useState<LibraryCanvasPayload>({
     revision: 1,
@@ -47,6 +48,15 @@ export const App: React.FC = () => {
     });
     return () => sub.subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileMenuOpen]);
 
   const token = session?.access_token || "";
   const userId = session?.user?.id || "";
@@ -180,6 +190,14 @@ export const App: React.FC = () => {
     [libraryData.movies, selectedMovieId]
   );
 
+  // Featured movies for full-bleed Cinema Hero (prefer movies with backdrops or notes)
+  const heroPool = useMemo(() => {
+    const withArt = libraryData.movies.filter((um) => um.movie.backdrop_url || um.movie.poster_url);
+    return (withArt.length > 0 ? withArt : libraryData.movies).slice(0, 5);
+  }, [libraryData.movies]);
+
+  const featuredMovie = heroPool.length > 0 ? heroPool[heroIndex % heroPool.length] : null;
+
   const effectiveMood: MothMood = autoBusy
     ? "organizing"
     : loading
@@ -207,23 +225,56 @@ export const App: React.FC = () => {
   const watchlistMovies = filteredMovies.filter((m) => m.status === "watchlist");
   const watchedMovies = filteredMovies.filter((m) => m.status === "watched");
   const movieById = new Map(filteredMovies.map((m) => [m.id, m]));
-
-  const handleCardPointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-    e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
-  };
+  const isCanvasWorkspace = Boolean(selectedMovie) || (activeTab === "library" && viewMode === "canvas");
 
   const renderPosterCard = (um: UserMovie) => (
-    <article key={um.id} className="poster-card" onPointerMove={handleCardPointerMove}>
-      <div className="poster-img-wrap">
+    <article key={um.id} className="poster-card">
+      <div className="poster-img-wrap" onClick={() => setSelectedMovieId(um.id)}>
         {um.movie.poster_url ? (
           <img src={um.movie.poster_url} alt={um.movie.title_vi} loading="lazy" />
         ) : (
           <div className="poster-fallback">{um.movie.title_vi}</div>
         )}
+        <div className="poster-hover-overlay">
+          {um.quick_note && (
+            <div
+              style={{
+                fontSize: "0.75rem",
+                lineHeight: 1.4,
+                color: "#f5f3ff",
+                fontStyle: "italic",
+                display: "-webkit-box",
+                WebkitLineClamp: 3,
+                WebkitBoxOrient: "vertical",
+                overflow: "hidden",
+              }}
+            >
+              “{um.quick_note}”
+            </div>
+          )}
+          <div className="poster-actions" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ flex: 1, minHeight: 32, fontSize: "0.76rem", padding: "4px 10px" }}
+              onClick={() => setSelectedMovieId(um.id)}
+            >
+              Canvas phim
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: 32, fontSize: "0.78rem", padding: "4px 10px" }}
+              title={um.status === "watched" ? "Chuyển về Muốn xem" : "Đánh dấu Đã xem"}
+              onClick={() => void toggleStatusQuick(um)}
+            >
+              {um.status === "watched" ? "✓" : "+"}
+            </button>
+          </div>
+        </div>
       </div>
-      <div className="poster-body">
+
+      <div className="poster-caption">
         <div className="poster-title" title={um.movie.title_vi}>
           {um.movie.title_vi}
         </div>
@@ -231,36 +282,17 @@ export const App: React.FC = () => {
           <span>{um.movie.release_year || "?"}</span>
           <span>{um.rating != null ? `★ ${um.rating}` : um.status === "watched" ? "Đã xem" : "Muốn xem"}</span>
         </div>
-        <div className="poster-actions">
-          <button
-            type="button"
-            className="btn-secondary"
-            style={{ flex: 1, minHeight: 30, fontSize: "0.78rem", padding: "4px 6px" }}
-            onClick={() => setSelectedMovieId(um.id)}
-          >
-            Canvas phim
-          </button>
-          <button
-            type="button"
-            className="btn-ghost"
-            style={{ minHeight: 30, fontSize: "0.78rem", padding: "4px 6px" }}
-            title={um.status === "watched" ? "Chuyển về Muốn xem" : "Đánh dấu Đã xem"}
-            onClick={() => void toggleStatusQuick(um)}
-          >
-            {um.status === "watched" ? "✓" : "+"}
-          </button>
-        </div>
       </div>
     </article>
   );
 
   const breadcrumbLabel = selectedMovie
-    ? `Đài quan sát / Nhật ký / ${selectedMovie.movie.title_vi}`
+    ? `NOCTARA / ${selectedMovie.movie.title_vi}`
     : activeTab === "recommend"
-    ? "Đài quan sát / Tối nay xem gì?"
+    ? "NOCTARA / Tối nay xem gì?"
     : viewMode === "canvas"
-    ? "Đài quan sát / Bản đồ Canvas"
-    : "Đài quan sát / Thư viện phim";
+    ? "NOCTARA / Bản đồ Canvas"
+    : "NOCTARA / Thư viện phim";
 
   return (
     <LazyMotion features={domAnimation}>
@@ -270,13 +302,20 @@ export const App: React.FC = () => {
       </div>
 
       <div className={`observatory-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
-        {/* Floating Glass Sidebar */}
+        {/* Mobile drawer backdrop */}
+        <div
+          className={`mobile-sidebar-backdrop ${mobileMenuOpen ? "mobile-open" : ""}`}
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+
+        {/* True Fixed Floating Glass Sidebar (NEVER scrolls away) */}
         <aside
           className={`floating-sidebar ${mobileMenuOpen ? "mobile-open" : ""}`}
           aria-label="Thanh điều hướng không gian"
         >
           <div className="sidebar-brand">
-            <NoctaraMoth mood="logo" size={44} title="Logo NOCTARA" />
+            <NoctaraMoth mood="logo" size={42} title="Logo NOCTARA" />
             {!sidebarCollapsed && (
               <div>
                 <div className="brand-wordmark">NOCTARA</div>
@@ -333,7 +372,15 @@ export const App: React.FC = () => {
 
           {!sidebarCollapsed && libraryData.folders.length > 0 && (
             <div className="sidebar-folders-scroll">
-              <div style={{ fontSize: "0.74rem", color: "var(--text-secondary)", padding: "4px 8px", textTransform: "uppercase", letterSpacing: "0.08em" }}>
+              <div
+                style={{
+                  fontSize: "0.72rem",
+                  color: "var(--text-secondary)",
+                  padding: "4px 8px",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.08em",
+                }}
+              >
                 Thư mục ({libraryData.folders.length})
               </div>
               {libraryData.folders.map((f) => (
@@ -344,7 +391,7 @@ export const App: React.FC = () => {
                   style={{ textAlign: "left", fontSize: "0.84rem", padding: "6px 10px", justifyContent: "flex-start" }}
                   onClick={() => {
                     setSelectedMovieId(null);
-                    setActiveTab("library");
+                    setActiveTab("recommend");
                     setRecFolderId(f.id);
                     setMobileMenuOpen(false);
                   }}
@@ -357,10 +404,10 @@ export const App: React.FC = () => {
 
           {/* Nocturne Moth Interactive Sanctuary Corner */}
           <div className="sidebar-moth-sanctuary">
-            <NoctaraMoth mood={effectiveMood} size={sidebarCollapsed ? 42 : 68} title="Trạng thái Bướm Đêm" />
+            <NoctaraMoth mood={effectiveMood} size={sidebarCollapsed ? 40 : 62} title="Trạng thái Bướm Đêm" />
             {!sidebarCollapsed && (
               <>
-                <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                <div style={{ fontSize: "0.77rem", color: "var(--text-secondary)" }}>
                   {autoBusy
                     ? "Bướm Đêm đang gom chòm phim..."
                     : libraryData.movies.length === 0
@@ -381,248 +428,294 @@ export const App: React.FC = () => {
           </div>
         </aside>
 
-        {/* Sticky Glass Header */}
-        <header className="top-nav">
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn-ghost mobile-menu-btn"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Mở menu điều hướng"
-            >
-              ☰
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => setSidebarCollapsed((v) => !v)}
-              aria-label={sidebarCollapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
-              title={sidebarCollapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
-            >
-              {sidebarCollapsed ? "»" : "«"}
-            </button>
-            <span style={{ fontSize: "0.88rem", color: "var(--text-secondary)" }}>{breadcrumbLabel}</span>
-          </div>
+        {/* Scrollable Content Column */}
+        <div className="observatory-content">
+          {/* Sticky Glass Header */}
+          <header className="top-nav">
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn-ghost mobile-menu-btn"
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                aria-label="Mở menu điều hướng"
+              >
+                ☰
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setSidebarCollapsed((v) => !v)}
+                aria-label={sidebarCollapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
+                title={sidebarCollapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
+              >
+                {sidebarCollapsed ? "»" : "«"}
+              </button>
+              <span style={{ fontSize: "0.88rem", color: "var(--text-secondary)" }}>{breadcrumbLabel}</span>
+            </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <input
-              type="search"
-              className="command-pill"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onCompositionStart={() => setIsComposing(true)}
-              onCompositionEnd={() => setIsComposing(false)}
-              placeholder="Tìm phim, phân cảnh không dấu..."
-              aria-label="Tìm phim trong thư viện"
-            />
-            <button type="button" className="btn-primary" onClick={() => setShowCapture(true)}>
-              + Thêm phim
-            </button>
-            <button type="button" className="btn-ghost" onClick={() => void supabase.auth.signOut()}>
-              Đăng xuất
-            </button>
-          </div>
-        </header>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <input
+                type="search"
+                className="command-pill"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onCompositionStart={() => setIsComposing(true)}
+                onCompositionEnd={() => setIsComposing(false)}
+                placeholder="Tìm phim, phân cảnh không dấu..."
+                aria-label="Tìm phim trong thư viện"
+              />
+              <button type="button" className="btn-primary" onClick={() => setShowCapture(true)}>
+                + Thêm phim
+              </button>
+              <button type="button" className="btn-ghost" onClick={() => void supabase.auth.signOut()}>
+                Đăng xuất
+              </button>
+            </div>
+          </header>
 
-        {/* Main Stage */}
-        <main className="main-container">
-          <m.div
-            key={selectedMovie ? `movie-${selectedMovie.id}` : `${activeTab}-${viewMode}`}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {selectedMovie ? (
-              <MovieDetailCanvas
-                token={token}
-                userMovie={selectedMovie}
-                allMovies={libraryData.movies}
-                onBack={() => setSelectedMovieId(null)}
-                onJumpMovie={(um) => setSelectedMovieId(um.id)}
-                onRefresh={fetchLibrary}
-                onNotify={(msg) => notify(msg, undefined, "diary")}
-              />
-            ) : activeTab === "recommend" ? (
-              <RecommendTonightView
-                token={token}
-                folders={libraryData.folders}
-                initialFolderId={recFolderId}
-                onCaptured={(msg) => {
-                  notify(msg, undefined, "sparkle");
-                  void fetchLibrary();
-                }}
-              />
-            ) : (
-              <>
-                <section className="spotlight-banner">
-                  <div>
-                    <h1 className="font-display" style={{ margin: "0 0 4px", fontSize: "1.75rem", lineHeight: 1.2 }}>
-                      Đài quan sát ký ức điện ảnh của bạn
-                    </h1>
-                    <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
-                      Tự động gom nhóm &amp; nối dây cảm xúc — bạn luôn giữ toàn quyền chỉnh tay hoặc nhờ AI hỗ trợ.
-                    </p>
-                  </div>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <div className="nav-tabs" role="group" aria-label="Chế độ xem thư viện">
-                      <button
-                        type="button"
-                        className={`nav-tab ${viewMode === "rail" ? "active" : ""}`}
-                        onClick={() => setViewMode("rail")}
-                      >
-                        Hàng phim
-                      </button>
-                      <button
-                        type="button"
-                        className={`nav-tab ${viewMode === "canvas" ? "active" : ""}`}
-                        onClick={() => setViewMode("canvas")}
-                      >
-                        Bản đồ Canvas
-                      </button>
+          {/* Main Stage */}
+          <main className={`main-container ${isCanvasWorkspace ? "main-container--canvas" : ""}`}>
+            <m.div
+              key={selectedMovie ? `movie-${selectedMovie.id}` : `${activeTab}-${viewMode}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              style={isCanvasWorkspace ? { flex: 1, display: "flex", flexDirection: "column" } : undefined}
+            >
+              {selectedMovie ? (
+                <MovieDetailCanvas
+                  token={token}
+                  userMovie={selectedMovie}
+                  allMovies={libraryData.movies}
+                  links={libraryData.links}
+                  onBack={() => setSelectedMovieId(null)}
+                  onJumpMovie={(um) => setSelectedMovieId(um.id)}
+                  onRefresh={fetchLibrary}
+                  onNotify={(msg) => notify(msg, undefined, "diary")}
+                />
+              ) : activeTab === "recommend" ? (
+                <div style={{ paddingTop: 22 }}>
+                  <RecommendTonightView
+                    token={token}
+                    folders={libraryData.folders}
+                    initialFolderId={recFolderId}
+                    onCaptured={(msg) => {
+                      notify(msg, undefined, "sparkle");
+                      void fetchLibrary();
+                    }}
+                  />
+                </div>
+              ) : viewMode === "canvas" ? (
+                <LibraryCanvasView
+                  token={token}
+                  data={libraryData}
+                  onRefresh={fetchLibrary}
+                  onOpenMovie={(um) => setSelectedMovieId(um.id)}
+                  onNotify={(msg, undoId) => notify(msg, undoId, "celebrate")}
+                />
+              ) : (
+                <>
+                  {/* Full-Bleed Cinematic Hero (Zero boxed card!) */}
+                  {featuredMovie ? (
+                    <section className="cinema-hero" aria-label="Phim nổi bật trong thư viện">
+                      <div
+                        className="cinema-hero-backdrop"
+                        style={{
+                          backgroundImage: `url(${featuredMovie.movie.backdrop_url || featuredMovie.movie.poster_url || ""})`,
+                        }}
+                      />
+                      <div className="cinema-hero-scrim" />
+
+                      <div className="cinema-hero-controls">
+                        <div className="nav-tabs" role="group" aria-label="Chế độ xem thư viện">
+                          <button
+                            type="button"
+                            className={`nav-tab ${viewMode === "rail" ? "active" : ""}`}
+                            onClick={() => setViewMode("rail")}
+                          >
+                            Hàng phim
+                          </button>
+                          <button
+                            type="button"
+                            className="nav-tab"
+                            onClick={() => setViewMode("canvas")}
+                          >
+                            Bản đồ Canvas
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="cinema-hero-inner">
+                        <div className="cinema-hero-copy">
+                          <div className="cinema-hero-eyebrow">
+                            <span>✦ Ký ức nổi bật</span>
+                            {featuredMovie.movie.release_year && <span>· {featuredMovie.movie.release_year}</span>}
+                            {featuredMovie.movie.directors.length > 0 && (
+                              <span>· {featuredMovie.movie.directors[0]}</span>
+                            )}
+                            {featuredMovie.rating != null && <span>· ★ {featuredMovie.rating}</span>}
+                          </div>
+                          <h1 className="cinema-hero-title">{featuredMovie.movie.title_vi}</h1>
+                          <p className="cinema-hero-quote">
+                            {featuredMovie.quick_note
+                              ? `“${featuredMovie.quick_note}”`
+                              : featuredMovie.movie.overview_vi
+                              ? `${featuredMovie.movie.overview_vi.slice(0, 165).replace(/\s+\S*$/, "")}…`
+                              : "Mở Canvas phim để lưu một phân cảnh, dòng cảm nhận hoặc nối dây sang những bộ phim gợi nhớ."}
+                          </p>
+                          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              onClick={() => setSelectedMovieId(featuredMovie.id)}
+                            >
+                              Mở Canvas phim →
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => {
+                                setRecFolderId(null);
+                                setActiveTab("recommend");
+                              }}
+                            >
+                              Chọn phim tối nay
+                            </button>
+                          </div>
+                        </div>
+
+                        {heroPool.length > 1 && (
+                          <div className="cinema-hero-dots" role="tablist" aria-label="Chuyển phim nổi bật">
+                            {heroPool.map((item, idx) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                className={`cinema-hero-dot ${idx === heroIndex % heroPool.length ? "active" : ""}`}
+                                onClick={() => setHeroIndex(idx)}
+                                aria-label={`Xem ${item.movie.title_vi}`}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  ) : null}
+
+                  {loading && libraryData.movies.length === 0 ? (
+                    <div style={{ padding: 64, textAlign: "center", color: "var(--text-secondary)" }}>
+                      <NoctaraMoth mood="curious" size={76} />
+                      <div style={{ marginTop: 12 }}>Đang thắp sáng thư viện phim của bạn...</div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={autoBusy || libraryData.movies.length === 0}
-                      onClick={() => void handleAutoOrganize()}
-                    >
-                      {autoBusy ? "Đang tự gom nhóm..." : "Tự động sắp xếp"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => {
-                        setRecFolderId(null);
-                        setActiveTab("recommend");
+                  ) : libraryData.movies.length === 0 ? (
+                    <section
+                      style={{
+                        marginTop: 32,
+                        padding: 48,
+                        textAlign: "center",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: 14,
                       }}
                     >
-                      Chọn phim tối nay
-                    </button>
-                  </div>
-                </section>
+                      <NoctaraMoth mood="sleepy" size={102} title="Thư viện đang trống" />
+                      <h1 className="font-display" style={{ margin: 0, fontSize: "2.1rem" }}>
+                        Thư viện đang ngủ yên — đánh thức trong 10 giây
+                      </h1>
+                      <p style={{ color: "var(--text-secondary)", maxWidth: 520, margin: 0 }}>
+                        Không cần nhập ngày xem hay chấm điểm. Chỉ cần dán vài tên phim bạn từng xem hoặc nhập file CSV,
+                        NOCTARA sẽ tự điền poster, gom thư mục và dựng bản đồ ký ức.
+                      </p>
+                      <button type="button" className="btn-primary" onClick={() => setShowCapture(true)}>
+                        + Thêm hoặc dán danh sách phim ngay
+                      </button>
+                    </section>
+                  ) : (
+                    <div>
+                      {libraryData.folders.map((folder) => {
+                        const items = libraryData.folder_items
+                          .filter((fi) => fi.folder_id === folder.id)
+                          .map((fi) => movieById.get(fi.user_movie_id))
+                          .filter((x): x is UserMovie => Boolean(x));
+                        if (items.length === 0) return null;
+                        return (
+                          <section key={folder.id} className="rail-section">
+                            <div className="rail-header">
+                              <div className="rail-title-group">
+                                <h2 className="rail-title">{folder.name}</h2>
+                                <span className="badge badge-neutral">{items.length} phim</span>
+                                <span className={`badge ${folder.origin === "auto_semantic" ? "badge-ai" : "badge-meta"}`}>
+                                  {folder.origin === "manual"
+                                    ? "Thư mục của bạn"
+                                    : folder.origin === "auto_semantic"
+                                    ? "AI ngữ nghĩa"
+                                    : "Tự động theo metadata"}
+                                </span>
+                              </div>
+                              <div style={{ display: "flex", gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="btn-ghost"
+                                  onClick={() => {
+                                    setRecFolderId(folder.id);
+                                    setActiveTab("recommend");
+                                  }}
+                                >
+                                  Gợi ý từ nhóm này →
+                                </button>
+                                <button type="button" className="btn-ghost" onClick={() => setViewMode("canvas")}>
+                                  Xem trên bản đồ
+                                </button>
+                              </div>
+                            </div>
+                            <div className="rail-track">{items.map(renderPosterCard)}</div>
+                          </section>
+                        );
+                      })}
 
-                {loading && libraryData.movies.length === 0 ? (
-                  <div style={{ padding: 48, textAlign: "center", color: "var(--text-secondary)" }}>
-                    <NoctaraMoth mood="curious" size={76} />
-                    <div style={{ marginTop: 12 }}>Đang thắp sáng thư viện phim của bạn...</div>
-                  </div>
-                ) : libraryData.movies.length === 0 ? (
-                  <section
-                    style={{
-                      background: "var(--bg-glass)",
-                      border: "1px dashed var(--border-control)",
-                      borderRadius: "var(--radius-lg)",
-                      padding: 40,
-                      textAlign: "center",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: 12,
-                    }}
-                  >
-                    <NoctaraMoth mood="sleepy" size={96} title="Thư viện đang trống" />
-                    <h2 className="font-display" style={{ margin: 0, fontSize: "1.65rem" }}>
-                      Thư viện đang ngủ yên — đánh thức trong 10 giây
-                    </h2>
-                    <p style={{ color: "var(--text-secondary)", maxWidth: 520, margin: 0 }}>
-                      Không cần nhập ngày xem hay chấm điểm. Chỉ cần dán vài tên phim bạn từng xem hoặc nhập file CSV,
-                      NOCTARA sẽ tự điền poster, gom thư mục và dựng bản đồ ký ức.
-                    </p>
-                    <button type="button" className="btn-primary" onClick={() => setShowCapture(true)}>
-                      + Thêm hoặc dán danh sách phim ngay
-                    </button>
-                  </section>
-                ) : viewMode === "canvas" ? (
-                  <LibraryCanvasView
-                    token={token}
-                    data={libraryData}
-                    onRefresh={fetchLibrary}
-                    onOpenMovie={(um) => setSelectedMovieId(um.id)}
-                    onNotify={(msg, undoId) => notify(msg, undoId, "celebrate")}
-                  />
-                ) : (
-                  <div>
-                    {libraryData.folders.map((folder) => {
-                      const items = libraryData.folder_items
-                        .filter((fi) => fi.folder_id === folder.id)
-                        .map((fi) => movieById.get(fi.user_movie_id))
-                        .filter((x): x is UserMovie => Boolean(x));
-                      if (items.length === 0) return null;
-                      return (
-                        <section key={folder.id} className="rail-section">
+                      {watchlistMovies.length > 0 && (
+                        <section className="rail-section">
                           <div className="rail-header">
                             <div className="rail-title-group">
-                              <h2 className="rail-title">{folder.name}</h2>
-                              <span className="badge badge-neutral">{items.length} phim</span>
-                              <span className={`badge ${folder.origin === "auto_semantic" ? "badge-ai" : "badge-meta"}`}>
-                                {folder.origin === "manual"
-                                  ? "Thư mục của bạn"
-                                  : folder.origin === "auto_semantic"
-                                  ? "AI ngữ nghĩa"
-                                  : "Tự động theo metadata"}
-                              </span>
-                            </div>
-                            <div style={{ display: "flex", gap: 6 }}>
-                              <button
-                                type="button"
-                                className="btn-ghost"
-                                onClick={() => {
-                                  setRecFolderId(folder.id);
-                                  setActiveTab("recommend");
-                                }}
-                              >
-                                Gợi ý từ nhóm này →
-                              </button>
-                              <button type="button" className="btn-ghost" onClick={() => setViewMode("canvas")}>
-                                Xem trên bản đồ
-                              </button>
+                              <h2 className="rail-title">Muốn xem</h2>
+                              <span className="badge badge-neutral">{watchlistMovies.length} phim</span>
                             </div>
                           </div>
-                          <div className="rail-track">{items.map(renderPosterCard)}</div>
+                          <div className="rail-track">{watchlistMovies.map(renderPosterCard)}</div>
                         </section>
-                      );
-                    })}
+                      )}
 
-                    {watchlistMovies.length > 0 && (
-                      <section className="rail-section">
-                        <div className="rail-header">
-                          <div className="rail-title-group">
-                            <h2 className="rail-title">Muốn xem</h2>
-                            <span className="badge badge-neutral">{watchlistMovies.length} phim</span>
+                      {watchedMovies.length > 0 && (
+                        <section className="rail-section">
+                          <div className="rail-header">
+                            <div className="rail-title-group">
+                              <h2 className="rail-title">Tất cả phim đã xem</h2>
+                              <span className="badge badge-neutral">{watchedMovies.length} phim</span>
+                            </div>
                           </div>
-                        </div>
-                        <div className="rail-track">{watchlistMovies.map(renderPosterCard)}</div>
-                      </section>
-                    )}
+                          <div className="rail-track">{watchedMovies.map(renderPosterCard)}</div>
+                        </section>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </m.div>
+          </main>
 
-                    {watchedMovies.length > 0 && (
-                      <section className="rail-section">
-                        <div className="rail-header">
-                          <div className="rail-title-group">
-                            <h2 className="rail-title">Tất cả phim đã xem</h2>
-                            <span className="badge badge-neutral">{watchedMovies.length} phim</span>
-                          </div>
-                        </div>
-                        <div className="rail-track">{watchedMovies.map(renderPosterCard)}</div>
-                      </section>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-          </m.div>
-        </main>
-
-        {/* Atmospheric Footer with Moth Filigree */}
-        <footer className="tmdb-footer">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <NoctaraMoth mood="idle" size={24} glow={false} />
-            <span>
-              <strong>NOCTARA</strong> — Mỗi thước phim, một chòm ký ức.
-            </span>
-          </div>
-          <span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
-        </footer>
+          {/* Atmospheric Footer (hidden in full-viewport canvas mode so canvas breathes) */}
+          {!isCanvasWorkspace && (
+            <footer className="tmdb-footer">
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <NoctaraMoth mood="idle" size={24} glow={false} />
+                <span>
+                  <strong>NOCTARA</strong> — Mỗi thước phim, một chòm ký ức.
+                </span>
+              </div>
+              <span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+            </footer>
+          )}
+        </div>
       </div>
 
       {showCapture && (

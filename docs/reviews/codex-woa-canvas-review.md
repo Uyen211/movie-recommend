@@ -1,0 +1,11 @@
+Review tĩnh: **chưa thể coi là đạt đầy đủ**, có các vấn đề cần sửa:
+
+- **Canvas chưa phủ toàn màn hình:** vẫn nằm cạnh sidebar, dưới header, có padding, viền và bo góc; `min-height:600px` còn khiến dock rơi dưới màn hình thấp/mobile. Xem [theme.css](/D:/Projects_Code/Web_App_Software/MovieRecommendation/apps/web/src/styles/theme.css) (`.movie-canvas-stage`) và [App.tsx:489](/D:/Projects_Code/Web_App_Software/MovieRecommendation/apps/web/src/App.tsx:489).
+- **Tín hiệu AI chưa thực sự sửa được:** chỉ xóa chip, không thêm/chỉnh nội dung; `disliked_aspects` không được hiển thị và cũng bị bỏ khỏi `hasSignals`. Chưa đáp ứng tinh thần người dùng toàn quyền chỉnh trong `hoithoai.md`. [MovieDetailCanvas.tsx:418](/D:/Projects_Code/Web_App_Software/MovieRecommendation/apps/web/src/components/MovieDetailCanvas.tsx:418).
+- **Chưa đạt accessibility:** drawer đóng bằng transform nhưng các nút vẫn có thể nhận Tab khi đang ẩn; thiếu quản lý/khôi phục focus và ngăn tương tác nền khi mở. Poster còn lồng các button trong `role="button"`; Enter/Space từ nút con nổi bọt lên handler cha và mở phim ngoài ý muốn. [App.tsx:250](/D:/Projects_Code/Web_App_Software/MovieRecommendation/apps/web/src/App.tsx:250).
+- **Chấm chuyển hero quá nhỏ:** vùng bấm `8×8px`, gap `7px`, không đủ cả khoảng cách ngoại lệ cho mục tiêu 24px của WCAG 2.2 AA. Cần vùng bấm lớn, chấm trang trí nhỏ bên trong.
+- **Trích dẫn chưa bấm nhảy:** evidence chỉ là `<div>` văn bản, chỉ nút “Mở Canvas phim” nhảy được. [MovieDetailCanvas.tsx:533](/D:/Projects_Code/Web_App_Software/MovieRecommendation/apps/web/src/components/MovieDetailCanvas.tsx:533).
+
+Phần đạt: sidebar desktop dùng `fixed`, không có ancestor tạo containing block trong ba file nên cuộn dài thông thường không làm nó mất; `overflow-x:clip` không phá cơ chế này. Mobile **có backdrop và Escape**. Hero tràn ngang vùng nội dung, poster bỏ nền/khung bao nên đã bớt cảm giác đóng hộp. Canvas có hero, nhật ký `nodrag nopan`, hai URL, AI, phim liên hệ với edges, thẻ tự do và dock; tuy nhiên các thiếu sót trên khiến chưa thể kết luận hoàn tất hay bảo đảm WCAG AA.
+
+Không đọc `.env` hoặc `.env.md`; chưa kiểm thử trình duyệt.

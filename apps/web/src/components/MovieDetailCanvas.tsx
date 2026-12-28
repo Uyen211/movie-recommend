@@ -3,6 +3,7 @@ import { Background, Controls, Node, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { apiRequest, CanvasBlock, UserMovie } from "../lib/api";
 import { isSafeHttpUrl } from "../lib/viText";
+import { NoctaraMoth } from "./NoctaraMoth";
 
 interface MovieDetailCanvasProps {
   token: string;
@@ -187,12 +188,13 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
           ),
         },
         style: {
-          background: "#17171f",
-          color: "#f5f5f7",
-          border: "2px solid #b91c32",
-          borderRadius: 10,
-          padding: 10,
+          background: "#1b1d33",
+          color: "#f5f3ff",
+          border: "2px solid #b8a1ff",
+          borderRadius: 12,
+          padding: 12,
           width: 264,
+          boxShadow: "0 0 24px rgba(184, 161, 255, 0.22)",
         },
       },
     ];
@@ -283,10 +285,10 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
           ),
         },
         style: {
-          background: "#20202b",
-          color: "#f5f5f7",
-          border: "1px solid #8b8d98",
-          borderRadius: 10,
+          background: "#232642",
+          color: "#f5f3ff",
+          border: "1px solid rgba(127, 224, 214, 0.45)",
+          borderRadius: 12,
           padding: 10,
           width: 244,
         },
@@ -318,19 +320,46 @@ export const MovieDetailCanvas: React.FC<MovieDetailCanvasProps> = ({
 
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <button type="button" className="btn-secondary" onClick={onBack}>
-          ← Quay lại Thư viện
-        </button>
-        <h1 style={{ margin: 0, fontSize: "1.4rem" }}>
-          {userMovie.movie.title_vi}{" "}
-          <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>
-            ({userMovie.movie.release_year || "?"})
-          </span>
-        </h1>
-        {userMovie.movie.runtime_minutes && (
-          <span className="badge badge-neutral">{userMovie.movie.runtime_minutes} phút</span>
-        )}
+      {/* Dreamy Backdrop Sanctuary Header */}
+      <div
+        style={{
+          position: "relative",
+          overflow: "hidden",
+          borderRadius: "var(--radius-lg)",
+          border: "1px solid var(--border-control)",
+          padding: "20px 24px",
+          background: userMovie.movie.backdrop_url
+            ? `linear-gradient(90deg, rgba(15,16,32,0.95) 0%, rgba(15,16,32,0.78) 60%, rgba(27,29,51,0.92) 100%), url(${userMovie.movie.backdrop_url}) center/cover no-repeat`
+            : "var(--bg-glass)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+          <button type="button" className="btn-secondary" onClick={onBack}>
+            ← Quay lại Thư viện
+          </button>
+          <div>
+            <h1 className="font-display" style={{ margin: 0, fontSize: "1.85rem", lineHeight: 1.2 }}>
+              {userMovie.movie.title_vi}{" "}
+              <span style={{ color: "var(--text-secondary)", fontWeight: 400, fontSize: "1.25rem" }}>
+                ({userMovie.movie.release_year || "?"})
+              </span>
+            </h1>
+            <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+              {userMovie.movie.runtime_minutes && (
+                <span className="badge badge-neutral">{userMovie.movie.runtime_minutes} phút</span>
+              )}
+              {userMovie.movie.directors.length > 0 && (
+                <span className="badge badge-meta">{userMovie.movie.directors.join(", ")}</span>
+              )}
+            </div>
+          </div>
+        </div>
+        <NoctaraMoth mood={saving ? "organizing" : "diary"} size={64} title="Bướm Đêm Nhật Ký" />
       </div>
 
       {/* Diary & Links Editor (Comfortable Reading/Writing) */}
